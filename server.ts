@@ -145,12 +145,18 @@ function verifyTicketToken(token: string): {
   }
 }
 
+function cleanEnv(val?: string): string {
+  if (!val) return '';
+  return val.trim().replace(/^['"]+|['"]+$/g, '').trim();
+}
+
 function getRazorpayCredentials(): { keyId: string; keySecret: string; mode: 'test' | 'live' } | null {
-  const modeEnv = (process.env.RAZORPAY_MODE || 'auto').trim().toLowerCase();
-  const liveKeyId = process.env.RAZORPAY_KEY_ID?.trim();
-  const liveKeySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
-  const testKeyId = process.env.RAZORPAY_TEST_KEY_ID?.trim();
-  const testKeySecret = process.env.RAZORPAY_TEST_KEY_SECRET?.trim();
+  const rawMode = cleanEnv(process.env.RAZORPAY_MODE).toLowerCase();
+  const modeEnv = rawMode === 'live' || rawMode === 'test' ? rawMode : 'auto';
+  const liveKeyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  const liveKeySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
+  const testKeyId = cleanEnv(process.env.RAZORPAY_TEST_KEY_ID);
+  const testKeySecret = cleanEnv(process.env.RAZORPAY_TEST_KEY_SECRET);
 
   if (modeEnv === 'live') {
     if (!liveKeyId || !liveKeySecret) return null;
@@ -227,7 +233,18 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const creds = getRazorpayCredentials();
-    res.json({ ok: true, razorpayConfigured: Boolean(creds), razorpayMode: creds?.mode || null });
+    res.json({
+      ok: true,
+      razorpayConfigured: Boolean(creds),
+      razorpayMode: creds?.mode || null,
+      envCheck: {
+        modeEnv: cleanEnv(process.env.RAZORPAY_MODE) || 'auto',
+        hasTestKeyId: Boolean(cleanEnv(process.env.RAZORPAY_TEST_KEY_ID)),
+        hasTestKeySecret: Boolean(cleanEnv(process.env.RAZORPAY_TEST_KEY_SECRET)),
+        hasLiveKeyId: Boolean(cleanEnv(process.env.RAZORPAY_KEY_ID)),
+        hasLiveKeySecret: Boolean(cleanEnv(process.env.RAZORPAY_KEY_SECRET)),
+      },
+    });
   });
 
   app.get('/api/payments/config', (_req: Request, res: Response) => {
@@ -320,6 +337,15 @@ async function startServer() {
         return res.status(400).json({ success: false, message: 'Total payable amount must be greater than zero INR.' });
       }
 
+      if (/^[*•]+$/.test(creds.keySecret)) {
+        return res.status(503).json({
+          success: false,
+          code: 'RAZORPAY_MASKED_SECRET',
+          message:
+            'Your Razorpay Key Secret is set to masked asterisks (***). Regenerate the Test Key in Razorpay Dashboard (Test Mode → Account & Settings → API Keys) and paste the real alphanumeric secret into Render.',
+        });
+      }
+
       const authBasic = Buffer.from(`${creds.keyId}:${creds.keySecret}`).toString('base64');
       const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
@@ -346,9 +372,14 @@ async function startServer() {
       };
 
       if (!rzpRes.ok || !rzpBody.id) {
+        const rawMsg = rzpBody.error?.description || 'Failed to create Razorpay order.';
+        const friendlyMsg =
+          rzpRes.status === 401 || rawMsg.toLowerCase().includes('authentication failed')
+            ? `Razorpay authentication failed for ${creds.keyId} (${creds.mode} mode). Verify your Razorpay Key Secret matches this Key ID in Razorpay Dashboard (click Regenerate Test Key if needed).`
+            : rawMsg;
         return res.status(502).json({
           success: false,
-          message: rzpBody.error?.description || 'Failed to create Razorpay order.',
+          message: friendlyMsg,
         });
       }
 
