@@ -1,0 +1,505 @@
+﻿Evently — Master Technical Specification & Documentation
+1. Product Requirements Document (PRD)
+1.1. Purpose
+The purpose of this document is to define the product scope, core features, user roles, functional requirements, and technical assumptions for Evently, an event management and ticketing web application. This PRD serves as the single source of truth for downstream design, architecture, database, and API specifications.
+1.2. Product Overview & Objectives
+Evently is a web-based event management platform enabling event creation, discovery, multi-tier ticket selection, secure online payments via Razorpay, and contactless QR-code-based check-in verification. It caters to four distinct user tiers to separate attendee purchasing, event organizing, operational check-in, and platform administration.
+1.3. Target User Roles & Permissions
+* Attendee (User): Can browse events, search/filter listings, select ticket tiers (e.g., VIP, Regular), make secure online payments via Razorpay, view booking history, and access digital QR-code tickets.
+* Organizer: Can create, edit, and manage their own events, define multiple ticket tiers and pricing, and view booking/sales analytics for their specific events.
+* Staff: Can access the verification panel using device cameras to scan attendee QR codes, validate entry status in real-time, prevent double entries, and view basic check-in stats.
+* Admin: Has full control over the platform, including user/organizer oversight, event moderation, global category management, system-wide transaction audits, and access to check-in reports.
+1.4. Core Features & Functional Requirements (MVP)
+1.4.1. Authentication & Role-Based Access Control (RBAC)
+* Secure sign-up and login mechanism supporting role-based registration (Attendee vs. Organizer).
+* Role-based routing and authorization ensuring Users, Organizers, Staff, and Admins access only their designated dashboard views and permissions.
+1.4.2. Main Dashboard & Event Discovery
+* Centralized public and user dashboards displaying active and upcoming events.
+* Event cards showing key details: Title, Date, Time, Venue/Location, Category, Starting Price, and Availability.
+* Search and filter capabilities (by keyword, date, category, or price).
+* Detailed event view page with description, organizer info, ticket tier breakdown, and a "Book Now" call-to-action.
+1.4.3. Multi-Tier Ticket Booking & Razorpay Payment Integration
+* Ticket Selection Flow: Attendees select quantity across multiple ticket pricing tiers (e.g., Regular, VIP) per event with real-time inventory checks.
+* Checkout & Program: Integrated with Razorpay Checkout (supporting UPI, Credit/Debit Cards, NetBanking, and Wallets).
+* Payment Verification: Server-side signature verification and webhook listeners (payment.captured, payment.failed) to ensure secure and reliable order confirmation status updates.
+* Post-payment confirmation screen and automated order generation with booking history tracking.
+1.4.4. QR Code Ticketing & Verification Panel
+* User Side: Upon successful payment confirmation, unique digital tickets containing cryptographically secure QR codes are generated per ticket item and displayed in the user's dashboard/ticket wallet.
+* Staff/Admin Side: A dedicated responsive scanning panel accessible via browser camera. Staff can scan attendee QR codes to instantly verify authenticity, check ticket validity, prevent duplicate/double entries, and mark tickets as "Checked-In" with live timestamp logging.
+1.4.5. Event Management Module (Organizer & Admin)
+* Form interface for Organizers to create, update, and publish new events, specifying title, banner image, date/time, venue, description, and multiple ticket tiers with individual pricing and capacity caps.
+1.5. Assumptions
+* Users and staff have internet connectivity and modern web browsers with camera permissions enabled for QR code scanning.
+* Razorpay API keys (Test/Live credentials) are securely stored in environment variables on the backend.
+* QR codes encode a secure token or payload that can be validated against the backend database instantly during scanning without external network dependencies beyond core API validation.
+1.6. Unresolved Questions
+* None. All core business decisions (Razorpay gateway, Organizer role, and Multi-tier ticketing) are now locked in.
+2. Design System: CRED Dark Prestige
+2.1. System Overview & Aesthetic Philosophy
+* Version: alpha
+* Name: CRED Dark Prestige
+* Description: A cinematic dark system with premium contrast, editorial typography, and restrained glass-like framing.
+* CRED feels exclusive, cinematic, and highly polished, with a strong premium-tech personality rather than a playful one.
+* The screen is intentionally sparse in content density, using a dramatic central hero, generous negative space, and a high-contrast dark stage to create focus.
+* The emotional tone is confident and aspirational, aimed at a financially savvy audience that values status, trust, and restraint.
+2.2. Color Tokens
+* Primary (#FFFFFF): Crisp white used for the hero headline, logo, supporting copy, and other high-contrast foreground content.
+* Secondary (#FFFFFF4D): A soft translucent white used for thin outlines, borders, and framed utility panels so elements feel present without becoming heavy.
+* Tertiary (#374151): A muted charcoal border tone for subtle card edges and low-emphasis separation.
+* Neutral (#000000): True black used for the base canvas, button fills, and structural surfaces that anchor the dark environment.
+* Surface (#111111): An off-black surface tone for hover states or layered dark components when a slight lift is needed.
+* On-surface (#FFFFFF): The primary readable foreground color on dark surfaces; keep it dominant for legibility.
+* Error (#E5484D): Reserved for validation or destructive states; it should remain visually restrained to preserve the brand’s calm confidence.
+2.3. Typography Scale & Voice
+The typography system combines a high-contrast serif display voice with a clean geometric sans for supporting UI.
+
+
+* Headline Display: Denton, 72px, Weight 700, Line Height 0.95, Letter Spacing 0px.
+* Headline Lg: Denton, 56px, Weight 700, Line Height 1, Letter Spacing 0px.
+* Headline Md: Denton, 36px, Weight 700, Line Height 43px, Letter Spacing 0px.
+* Headline Sm: Gilroy, 29px, Weight 600, Line Height 41.6px, Letter Spacing 3.5px.
+* Body Lg: Gilroy, 20px, Weight 400, Line Height 1.5, Letter Spacing 0px.
+* Body Md: Gilroy, 16px, Weight 400, Line Height normal, Letter Spacing 0px.
+* Body Sm: Gilroy, 15px, Weight 400, Line Height 1.4, Letter Spacing 0px.
+* Label Lg: Gilroy, 18px, Weight 600, Line Height 1.2, Letter Spacing 0px.
+* Label Md: Gilroy, 16px, Weight 600, Line Height 1.2, Letter Spacing 0px.
+* Label Sm: Gilroy, 15px, Weight 600, Line Height 1.2, Letter Spacing 0px.
+* Overline: Overpass-SemiBold, 12px, Weight 600, Line Height 1, Letter Spacing 0.2em.
+
+
+Denton should be used for major headlines to reproduce the elegant, editorial hero treatment, while Gilroy handles body copy, labels, and utility text with a modern, compact feel. Overpass-SemiBold appears as an overline/label style with pronounced letter spacing, useful for small uppercase navigation or metadata. The source strongly favors tight letter spacing for display type and wider tracking for small caps, creating a refined luxury-tech rhythm.
+2.4. Layout & Spacing Tokens
+* Built around a full-viewport hero with centered copy and symmetrical side framing.
+* Spacing is expansive and rhythmically stepped, using the scale to separate top-level regions, align panels, and keep the composition breathable.
+* xs: 10px
+* sm: 20px
+* md: 40px
+* lg: 70px
+* xl: 126px
+* Containers feel fluid rather than grid-heavy, but components are pinned with deliberate margins from the edges and plenty of center-stage empty space. Cards and utility blocks use small internal padding and thin borders instead of large shadowed containers.
+2.5. Elevation, Depth & Radii
+* Elevation & Depth: Depth is created primarily through contrast, layering, and atmospheric imagery rather than shadows. The system is intentionally flat: there are no meaningful drop shadows, and hierarchy comes from brightness differences, translucent borders, and compositional placement. Dark forms overlap on a black ground plane, while white typography and lightly outlined boxes lift important elements forward. Use tonal separation and edge definition before reaching for shadow.
+* Shapes Scale:
+   * none: 0px
+   * sm: 4px
+   * md: 8px
+   * lg: 12px
+   * xl: 16px
+   * full: 9999px
+* Interactive surfaces are mostly square or nearly square, with rounded.none for primary actions and rounded.md only for cards that need a softer framed feel. Overall, the system feels rigid, precise, and premium rather than friendly or pill-shaped.
+2.6. Component Specifications
+* Buttons: Rectilinear blocks with generous padding and large minimum dimensions.
+   * button-primary: Background {colors.neutral}, Text {colors.primary}, Typography {typography.label-sm}, Rounded {rounded.none}, Padding 26px 32px, Min Width 218px, Min Height 114px.
+   * button-primary-hover: Background {colors.surface}, Text {colors.primary}, Typography {typography.label-sm}, Rounded {rounded.none}, Padding 26px 32px.
+   * button-secondary: Background {colors.neutral}, Text {colors.primary}, Typography {typography.label-sm}, Rounded {rounded.none}, Padding 26px 32px, Min Width 218px, Min Height 114px.
+   * button-tertiary: Background transparent, Text {colors.primary}, Typography {typography.body-sm}, Rounded {rounded.none}, Padding 0px.
+* Cards: Card background {colors.neutral}, Text {colors.primary}, 1px border in tertiary charcoal tone, Rounded {rounded.md}, Padding 16px. Keep cards visually quiet and avoid drop shadows.
+* Inputs: Background {colors.neutral}, Text {colors.primary}, Rounded {rounded.none}, Padding 16px. Form controls carry minimal chrome.
+* Utility Panels: Stay thin-framed and restrained. Tags/chips should be monochrome, compact, and border-led.
+2.7. Design Rules (Do's and Don'ts)
+* Do keep the interface mostly black and white, using contrast as the main design tool.
+* Do use Denton for large expressive headlines and Gilroy for all supporting UI text.
+* Do preserve generous negative space around the hero and major panels.
+* Do keep borders thin, translucent, and square unless a card specifically needs rounded.md.
+* Don't introduce heavy shadows, gradients, or glossy effects that weaken the flat premium look.
+* Don't overuse color; avoid introducing bright accents that distract from the monochrome system.
+* Don't round buttons into pills or make controls feel playful.
+* Don't crowd the layout with dense content blocks or busy dividers.
+3. UX Flows & User Journeys
+3.1. Assumptions & Constraints
+* Users access Evently via modern desktop or mobile web browsers with JavaScript enabled.
+* Camera permissions are granted by Staff/Admin devices for real-time QR code scanning.
+* Razorpay payment gateway handles asynchronous callbacks and webhooks reliably.
+* Unresolved Questions: None. Core user journeys are fully defined per the PRD.
+3.2. Flow 1: Authentication & Role-Based Onboarding
+1. Landing / Login Page: User arrives at the cinematic dark-mode landing screen featuring the central hero headline. Action: Clicks "Login" or "Sign Up".
+2. Registration / Role Selection: User enters credentials (Email, Password, Name). User selects registration type: Attendee (default) or Organizer (Staff and Admin accounts are provisioned exclusively by system administrators).
+3. Authentication & Redirection: Upon successful authentication, the system evaluates the user role and routes them to the appropriate dashboard:
+   * Attendee -> Public Event Discovery Dashboard.
+   * Organizer -> Organizer Management Dashboard.
+   * Staff -> QR Verification Scanner Panel.
+   * Admin -> Platform Administration Hub.
+3.3. Flow 2: Attendee Event Discovery & Multi-Tier Booking
+1. Event Browsing & Filtering: User views the centralized main dashboard listing active events. Action: Uses search bar or filters (Category, Date, Price) to find specific events.
+2. Event Details View: Clicks an event card to open the detailed view showing banner image, date, venue, description, and available ticket tiers (e.g., Regular, VIP with respective pricing and remaining capacities).
+3. Ticket Selection & Quantity: Selects quantities for desired ticket tiers. The summary calculates total pricing in real-time. Action: Clicks "Proceed to Checkout".
+4. Razorpay Payment Integration: Razorpay Checkout modal appears overlaying the dark interface. User selects payment method (UPI, Credit/Debit Card, NetBanking) and completes transaction.
+5. Confirmation & Ticket Wallet: Upon webhook-confirmed payment success, user is redirected to the Order Confirmation screen. Digital tickets with unique secure QR codes are instantly generated and stored in the user's Ticket Wallet / Dashboard.
+3.4. Flow 3: Organizer Event Creation & Management
+1. Organizer Dashboard: Organizer views their active events and aggregated ticket sales metrics. Action: Clicks "Create New Event".
+2. Event Creation Form: Fills in event metadata: Title, description, banner image URL, date, time, and venue location. Configures Multiple Ticket Tiers (e.g., Tier Name, Price, Total Capacity). Action: Clicks "Publish Event".
+3. Event Lifecycle Management: Published event instantly populates the public discovery dashboard. Organizer can monitor real-time ticket sales and attendee check-in counts from their analytics view.
+3.5. Flow 4: Staff QR Code Verification & Check-In
+1. Staff Scanner Access: Staff logs in and is directed to the dedicated camera-enabled scanning panel. Browser prompts for camera access. Upon permission grant, live camera feed initializes within the minimalist dark viewfinder frame.
+2. Scanning & Instant Validation: Staff holds device camera over attendee's digital ticket QR code. System scans payload, validates cryptographic signature against database, and checks check-in status:
+   * Success (Green State): Ticket is valid and marked as "Checked-In" with live timestamp. Attendee name and tier display briefly.
+   * Duplicate Warning (Amber State): Ticket was already scanned previously (shows original check-in timestamp). Entry denied to prevent double entry.
+   * Invalid/Expired (Red State): Unrecognized QR signature or wrong event. Entry denied.
+3. Continuous Scanning: Scanner automatically resets after 2 seconds to ready state for the next attendee.
+4. System Architecture Document
+4.1. Purpose & Tech Stack
+This document outlines the system architecture, component topology, data flow, integration patterns, and technology stack for Evently, ensuring a scalable, secure, and maintainable event management and ticketing platform.
+
+
+* Frontend: React (Vite) single-page application styled with Tailwind CSS, strictly adhering to the CRED Dark Prestige design system.
+* Backend: Node.js with Express.js RESTful API server.
+* Database & ODM: MongoDB with Mongoose for flexible document modeling of events, multi-tier ticketing, and user bookings.
+* Payment Gateway: Razorpay SDK for server-side order creation and cryptographic webhook verification (payment.captured, payment.failed).
+* QR Code & Verification: Cryptographically secure signed ticket tokens rendered as QR codes, scanned via browser camera APIs (html5-qrcode) and verified instantly via backend endpoints.
+4.2. High-Level Architecture Topology
+[Client SPA (React / Vite)] 
+       │  (HTTPS / REST / JWT)
+       ▼
+[Express.js API Gateway / Backend]
+       ├── /api/auth (RBAC & JWT Authentication)
+       ├── /api/events (Organizer Event CRUD)
+       ├── /api/bookings (Multi-Tier Ticket Orders)
+       ├── /api/payments (Razorpay Checkout & Webhooks)
+       └── /api/verify (Staff QR Scanner & Check-in)
+       │
+       ├──► [MongoDB Database]
+       └──► [Razorpay Payment Gateway API]
+4.3. Component Breakdown & Data Flow
+4.3.1. Client Application (Frontend)
+* Built as a modular Single Page Application with role-based dashboards (Attendee, Organizer, Staff, Admin).
+* Protected routes verify user roles and JWT tokens before rendering views.
+* Uses lightweight camera integrations for the Staff QR scanner view.
+4.3.2. API Server & Middleware (Backend)
+* Authentication Middleware: Validates Bearer JWT tokens attached to incoming API requests.
+* Role-Based Authorization Middleware: Restricts endpoints based on user roles (ATTENDEE, ORGANIZER, STAFF, ADMIN).
+* Validation & Error Middleware: Sanitizes incoming request bodies and returns standardized JSON error responses.
+4.3.3. Payment & Webhook Data Flow
+1. Order Initiation: Attendee selects ticket tiers; client sends POST /api/bookings to backend.
+2. Razorpay Order Creation: Backend communicates with Razorpay API to generate an order ID and returns checkout credentials.
+3. Client Payment Execution: Attendee completes payment via Razorpay Checkout modal (UPI, Cards, NetBanking).
+4. Signature Verification: Client submits payment response to backend (POST /api/payments/verify). Backend computes HMAC SHA256 signature to guarantee authenticity.
+5. Fulfillment & Tickets: Upon successful verification, booking status updates to CONFIRMED, ticket inventory decrements, and unique QR code tickets are generated.
+6. Webhook Fallback: Razorpay sends asynchronous payment.captured webhooks to /api/payments/webhook to ensure resilience against dropped client network connections.
+4.3.4. QR Code Ticketing & Verification Flow
+* Generation: Each confirmed ticket embeds a signed cryptographic payload containing ticketId, eventId, and userId.
+* Scanning & Validation: Staff device camera scans QR code -> frontend sends payload to POST /api/verify -> backend validates signature, checks if isUsed is false, marks ticket as isUsed: true with a live timestamp, and returns entry clearance.
+4.4. Security & Infrastructure
+* Environment isolation using .env for database credentials, JWT secrets, and Razorpay API keys.
+* HTTPS encryption enforced across all client-server and third-party gateway communications.
+4.5. Unresolved Questions
+* None. System architecture is fully defined.
+5. Database Schema & Data Models
+5.1. Assumptions & Technology Stack
+This document defines the MongoDB database schema, Mongoose models, field definitions, indexing strategies, and data relationships for Evently.
+
+
+* Database: MongoDB (Cloud-hosted via MongoDB Atlas).
+* ODM: Mongoose for schema definition, validation, and middleware hooks.
+* ID Strategy: Default MongoDB ObjectId (_id) for all documents.
+5.2. Core Collections & Schemas
+5.2.1. User Collection (users)
+Stores platform accounts across all four roles (Attendee, Organizer, Staff, Admin).
+
+
+* _id: ObjectId (Primary Key)
+* name: String (Required, trimmed)
+* email: String (Required, unique, lowercase, indexed)
+* passwordHash: String (Required, bcrypt hashed)
+* role: Enum ['ATTENDEE', 'ORGANIZER', 'STAFF', 'ADMIN'] (Default: 'ATTENDEE')
+* createdAt: ISODate
+* updatedAt: ISODate
+5.2.2. Event Collection (events)
+Stores event details published by Organizers or Admins.
+
+
+* _id: ObjectId (Primary Key)
+* organizerId: ObjectId (Ref: User, Required, indexed)
+* title: String (Required, indexed for text search)
+* description: String (Required)
+* bannerImage: String (URL to image asset)
+* category: String (Required, indexed)
+* venue: String (Required)
+* date: ISODate (Required, indexed)
+* time: String (Required)
+* status: Enum ['DRAFT', 'PUBLISHED', 'CANCELLED'] (Default: 'PUBLISHED')
+* createdAt: ISODate
+* updatedAt: ISODate
+5.2.3. Ticket Tier Collection (ticket_tiers)
+Enables multiple pricing and seating levels per event (e.g., Regular, VIP).
+
+
+* _id: ObjectId (Primary Key)
+* eventId: ObjectId (Ref: Event, Required, indexed)
+* name: String (Required, e.g., "Regular", "VIP")
+* price: Number (Required, in INR / smallest currency unit or standard decimal)
+* capacity: Number (Required, total available inventory for this tier)
+* soldCount: Number (Default: 0, incremented upon confirmed booking)
+* createdAt: ISODate
+* updatedAt: ISODate
+5.2.4. Booking Collection (bookings)
+Tracks ticket purchase orders and Razorpay payment lifecycle.
+
+
+* _id: ObjectId (Primary Key)
+* userId: ObjectId (Ref: User, Required, indexed)
+* eventId: ObjectId (Ref: Event, Required, indexed)
+* items: Array of Subdocuments:
+   * tierId: ObjectId (Ref: TicketTier)
+   * quantity: Number (Required)
+   * unitPrice: Number (Required)
+* totalAmount: Number (Required, sum of all item quantities * unitPrices)
+* currency: String (Default: "INR")
+* razorpayOrderId: String (Indexed, unique)
+* razorpayPaymentId: String (Nullable until paid)
+* razorpaySignature: String (Nullable until verified)
+* status: Enum ['PENDING', 'CONFIRMED', 'FAILED', 'CANCELLED'] (Default: 'PENDING')
+* createdAt: ISODate
+* updatedAt: ISODate
+5.2.5. Ticket Collection (tickets)
+Represents individual issued tickets containing secure QR code tokens.
+
+
+* _id: ObjectId (Primary Key)
+* bookingId: ObjectId (Ref: Booking, Required, indexed)
+* eventId: ObjectId (Ref: Event, Required, indexed)
+* userId: ObjectId (Ref: User, Required, indexed)
+* tierId: ObjectId (Ref: TicketTier, Required)
+* qrCodeToken: String (Required, unique, indexed — cryptographically signed JWT or secure random hash)
+* isUsed: Boolean (Default: false)
+* checkedInAt: ISODate (Nullable)
+* checkedInBy: ObjectId (Ref: User / Staff, Nullable)
+* createdAt: ISODate
+* updatedAt: ISODate
+5.3. Indexing Strategy
+* users: { email: 1 } (Unique)
+* events: { date: 1, category: 1 }, { organizerId: 1 }, { title: 'text', description: 'text' }
+* ticket_tiers: { eventId: 1 }
+* bookings: { userId: 1 }, { eventId: 1 }, { razorpayOrderId: 1 } (Unique)
+* tickets: { qrCodeToken: 1 } (Unique), { bookingId: 1 }, { eventId: 1, isUsed: 1 }
+5.4. Unresolved Questions
+* None. Database schema is fully specified.
+6. API Specification
+6.1. Base URL & Conventions
+* Base URL: https://api.evently.app/v1 (or http://localhost:5000/api/v1 for local development)
+* Authentication: Bearer Token (Authorization: Bearer <JWT>) for protected routes
+* Content-Type: application/json for all requests and responses
+6.2. Authentication Endpoints (/api/auth)
+POST /api/auth/register
+* Description: Register a new user account (Attendee or Organizer).
+* Request Body:
+
+
+{
+  "name": "Anuj Kumar",
+  "email": "anuj@example.com",
+  "password": "SecurePassword123",
+  "role": "ATTENDEE"
+}
+
+* Response (201 Created):
+
+
+{
+  "success": true,
+  "token": "eyJhbGciOi...",
+  "user": { "id": "64a...", "name": "Anuj Kumar", "email": "anuj@example.com", "role": "ATTENDEE" }
+}
+POST /api/auth/login
+* Description: Authenticate existing user credentials.
+* Request Body:
+
+
+{
+  "email": "anuj@example.com",
+  "password": "SecurePassword123"
+}
+
+* Response (200 OK): Returns JWT token and user profile.
+6.3. Event Endpoints (/api/events)
+GET /api/events
+* Description: Retrieve public list of published events with optional filtering (query params: category, search, date).
+* Response (200 OK): Array of event objects including ticket tier summaries.
+GET /api/events/:id
+* Description: Get full details of a specific event, including all ticket tiers (Regular, VIP, etc.) and remaining capacities.
+POST /api/events (Role: ORGANIZER, ADMIN)
+* Description: Create a new event.
+* Request Body:
+
+
+{
+  "title": "TechCon 2026",
+  "description": "Annual full-stack developer conference",
+  "bannerImage": "https://images.example.com/banner.jpg",
+  "category": "Technology",
+  "venue": "Kanpur Convention Center",
+  "date": "2026-12-15T10:00:00.000Z",
+  "time": "10:00 AM",
+  "ticketTiers": [
+    { "name": "Regular", "price": 499, "capacity": 200 },
+    { "name": "VIP", "price": 1499, "capacity": 50 }
+  ]
+}
+6.4. Bookings & Payments (/api/bookings, /api/payments)
+POST /api/bookings (Role: ATTENDEE)
+* Description: Initialize a ticket booking order and create a Razorpay order.
+* Request Body:
+
+
+{
+  "eventId": "64a...",
+  "items": [
+    { "tierId": "64b...", "quantity": 2 }
+  ]
+}
+
+* Response (201 Created): Returns booking ID, total amount, and Razorpay order credentials (razorpayOrderId, amount, currency).
+POST /api/payments/verify (Role: ATTENDEE)
+* Description: Verify Razorpay payment signature after client-side checkout completion.
+* Request Body:
+
+
+{
+  "bookingId": "64c...",
+  "razorpayOrderId": "order_HEv...",
+  "razorpayPaymentId": "pay_HEv...",
+  "razorpaySignature": "9b1df..."
+}
+
+* Response (200 OK): Confirms payment success, generates QR code tickets, and returns booking confirmation.
+POST /api/payments/webhook
+* Description: Razorpay webhook endpoint for asynchronous event handling (payment.captured, payment.failed).
+6.5. QR Code Verification Endpoints (/api/verify)
+POST /api/verify (Role: STAFF, ADMIN)
+* Description: Scan and validate an attendee's digital ticket QR code.
+* Request Body:
+
+
+{
+  "qrCodeToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+
+* Response (200 OK - Valid & Checked-In):
+
+
+{
+  "status": "SUCCESS",
+  "message": "Ticket successfully verified and checked in.",
+  "attendeeName": "Anuj Kumar",
+  "tierName": "VIP",
+  "checkedInAt": "2026-11-16T14:30:00.000Z"
+}
+
+* Response (400 Bad Request - Duplicate / Already Used):
+
+
+{
+  "status": "DUPLICATE",
+  "message": "Ticket already checked in at 2026-11-16T14:25:00.000Z",
+  "checkedInAt": "2026-11-16T14:25:00.000Z"
+}
+6.6. Standard Error Codes
+* 400 Bad Request: Missing required parameters or invalid input format.
+* 401 Unauthorized: Missing or expired JWT Bearer token.
+* 403 Forbidden: Insufficient role permissions (e.g. Attendee trying to access Staff scanner or Organizer event creation).
+* 404 Not Found: Target resource (event, booking, ticket) does not exist.
+* 500 Internal Server Error: Unhandled server or database exception.
+7. Security Specification
+7.1. Authentication & Authorization (RBAC)
+* Password Hashing: All user passwords are securely hashed using bcrypt with a minimum salt work factor of 10 prior to database persistence. Plaintext passwords are never logged or stored.
+* JSON Web Tokens (JWT): Upon successful authentication (/api/auth/login), the server issues a digitally signed JWT containing the user's userId, email, and role. Tokens expire after a defined interval (e.g., 24 hours) and require re-authentication.
+* Role-Based Access Control (RBAC): Middleware inspects incoming request tokens and enforces strict role barriers:
+   * Attendee: Access to public events, booking creation, payment execution, and personal ticket wallet.
+   * Organizer: Access to event creation, event management, and sales analytics for their owned events.
+   * Staff: Access exclusively to the QR verification scanner endpoint and check-in logs.
+   * Admin: Full administrative oversight across all users, events, and system records.
+7.2. Payment Security & Razorpay Integration
+* Server-Side Order Creation: Payment orders are initiated exclusively on the backend via the official Razorpay SDK (orders.create), ensuring clients cannot manipulate pricing or currency amounts.
+* HMAC SHA256 Signature Verification: After client-side Razorpay checkout completion, the frontend submits payment tokens to /api/payments/verify. The backend re-computes the cryptographic signature using the secret API key (HMAC_SHA256(order_id + "|" + payment_id, razorpay_secret)) and compares it against the received signature to prevent tampering or spoofed payment confirmations.
+* Webhook Authentication: Razorpay asynchronous webhooks (payment.captured, payment.failed) are validated using webhook secret signatures in the request headers (X-Razorpay-Signature) to verify authenticity before updating booking states.
+7.3. Ticket Security & QR Code Cryptography
+* Anti-Counterfeiting: Digital ticket QR codes do not merely store raw database IDs (which could be easily guessed or forged). Instead, they encode a cryptographically signed JWT or secure token containing ticketId, eventId, and userId, signed with a secret server key.
+* Single-Use Check-In Rule: When scanned by staff, the backend validates the token signature, checks if isUsed is false, and atomically updates isUsed: true with a precise checkedInAt timestamp and checkedInBy staff reference. Subsequent scans of the same QR code trigger a DUPLICATE warning and deny entry.
+7.4. Data Protection & API Security
+* Environment Isolation: All sensitive credentials (MongoDB connection strings, JWT secrets, Razorpay Key ID and Secret) are strictly stored in server-side .env environment variables and excluded from version control (.gitignore).
+* Transport Layer Security (TLS): HTTPS is strictly enforced across all client-server communications and third-party gateway integrations to prevent man-in-the-middle (MitM) sniffing.
+* Input Sanitization & Injection Prevention: Mongoose schemas and Express validation middleware sanitize incoming query parameters and request bodies to protect against NoSQL injection, cross-site scripting (XSS), and parameter pollution.
+* CORS Policy: Cross-Origin Resource Sharing (CORS) headers are configured to permit requests solely from authorized frontend domains.
+7.5. Assumptions & Unresolved Questions
+* Assumptions: Client devices running the staff QR scanner have secure, active internet connections to validate check-in statuses in real time. Razorpay API secret keys remain confidential and secure within production server environment configuration.
+* Unresolved Questions: None. Security specifications are fully defined.
+8. Code Style & Guidelines
+8.1. General Principles
+* Modularity: Keep functions small, single-purpose, and clearly documented.
+* DRY (Don't Repeat Yourself): Extract reusable utility functions, custom React hooks, and middleware to avoid code duplication.
+* Error Handling: Always handle asynchronous errors gracefully using try/catch blocks in backend controllers and error boundaries/toast notifications in the frontend.
+8.2. Backend Coding Standards (Node.js / Express / MongoDB)
+* Directory Structure: Organize cleanly by architectural layer (routes/, controllers/, models/, middleware/).
+* Async/Await: Use async/await for all database and network operations rather than raw callback nesting.
+* Standardized JSON Responses: Maintain consistent response structures across all endpoints:
+
+
+{
+  "success": true,
+  "data": { ... },
+  "message": "Optional success message"
+}
+
+* Environment Variables: Access configuration exclusively via process.env. Never hardcode secrets, database URIs, or Razorpay API keys.
+8.3. Frontend Coding Standards (React / Vite / Tailwind CSS)
+* Functional Components: Build all views and UI elements using functional components and React Hooks (useState, useEffect, useContext).
+* Styling with Tailwind CSS: Use Tailwind utility classes for all styling. Adhere strictly to the CRED Dark Prestige design system tokens (e.g., neutral black #000000, crisp white #FFFFFF, thin translucent borders #FFFFFF4D, and rounded.none or rounded.md).
+* Component Organization: Keep components modular and localized with their respective sub-components and helper utilities.
+* Icons: Use Lucide React icons consistently across navigation bars, buttons, and status indicators.
+8.4. Naming Conventions
+* Files & Directories:
+   * React Components & Pages: PascalCase.jsx (e.g., EventCard.jsx, Dashboard.jsx, ScannerPanel.jsx)
+   * Backend Modules: camelCase.js (e.g., eventController.js, authRoutes.js, paymentMiddleware.js)
+* Variables & Functions: camelCase (e.g., isLoggedIn, fetchEventDetails, verifyQRCode)
+* Classes & Models: PascalCase (e.g., User, Event, TicketTier, Booking, Ticket)
+* Constants: UPPER_SNAKE_CASE (e.g., JWT_SECRET, RAZORPAY_KEY_ID, API_BASE_URL)
+8.5. Assumptions & Unresolved Questions
+* Assumptions: The project uses Node.js (LTS version) and npm as the package manager. Git version control is used with descriptive commit messages.
+* Unresolved Questions: None. Code style guidelines are fully defined.
+9. Testing Specification & Strategy
+9.1. Purpose & Testing Scope
+This document defines the testing strategy, QA workflows, test types, and critical verification scenarios for Evently, ensuring high reliability, secure payment processing, and flawless QR code check-in operations.
+
+
+* Unit Testing: Validates individual helper functions, data validation schemas, and cryptographic signature generation algorithms.
+* Integration Testing: Tests API endpoints (/api/auth, /api/events, /api/bookings, /api/payments, /api/verify) with a test database to ensure correct middleware execution and role-based access control (RBAC).
+* End-to-End (E2E) Testing: Simulates real user journeys from browsing events and selecting multi-tier tickets to executing checkout flows and verifying QR tickets via camera simulation.
+9.2. Recommended Tooling
+* Backend Testing: Jest and Supertest for API endpoint and controller unit/integration testing.
+* Frontend Testing: Vitest / React Testing Library for component rendering and interaction tests.
+* E2E Testing: Cypress or Playwright for full browser automation (covering attendee checkout and staff QR scanning).
+9.3. Critical Test Scenarios
+9.3.1. Authentication & RBAC Tests
+* Verify that unauthenticated requests to protected endpoints return 401 Unauthorized.
+* Verify that an ATTENDEE role cannot access organizer event creation (/api/events) or staff scanner endpoints (/api/verify), receiving 403 Forbidden.
+* Verify successful password hashing and JWT token issuance on login.
+9.3.2. Multi-Tier Booking & Razorpay Payment Tests
+* Verify real-time inventory checks when booking multiple ticket tiers (e.g., 2 Regular, 1 VIP).
+* Verify server-side order creation correctly calculates total pricing in INR.
+* Test payment verification middleware with valid vs. invalid HMAC SHA256 signatures to ensure spoofed requests are rejected.
+9.3.3. QR Code Ticketing & Check-In Tests
+* Verify that confirmed bookings generate cryptographically signed QR token tickets.
+* First Scan Test: Staff scanner validates token, marks isUsed: true, records timestamp, and returns SUCCESS.
+* Duplicate Scan Test: Re-scanning the exact same QR code returns DUPLICATE warning and denies entry.
+* Invalid Token Test: Scanning a tampered or unrecognized token returns 400 Bad Request.
+9.4. Assumptions & Unresolved Questions
+* Assumptions: Test environments use isolated MongoDB test instances or in-memory mock databases. Razorpay test mode credentials are used during staging and integration test runs.
+* Unresolved Questions: None. Testing specifications are fully defined.
+10. AI Agent Guidelines & Context
+10.1. Purpose & Operational Guidelines
+This document provides operational guidelines, core technical rules, design constraints, and context instructions for AI coding assistants and autonomous agents working on the Evently codebase.
+10.2. Core Product Rules & Constraints
+* Design System: All frontend UI components must strictly adhere to the CRED Dark Prestige design system (DESIGN_SYSTEM.md), featuring a high-contrast dark aesthetic (neutral black #000000, crisp white #FFFFFF, thin translucent borders #FFFFFF4D, Denton headlines, and Gilroy body typography).
+* Payment Integration: All financial transactions must use Razorpay (ARCHITECTURE.md, API.md). Pricing calculations and order creation occur strictly on the backend.
+* Ticket Tiers: Support multi-tier ticketing (e.g., Regular, VIP) with individual pricing and inventory capacity tracking (DATABASE.md).
+* QR Check-In: Staff verification must validate cryptographically signed QR tokens against backend records and enforce single-use check-in to prevent duplicate entries (SECURITY.md).
+10.3. Tech Stack & Architecture Standards
+* Frontend: React (Vite) + Tailwind CSS, organized into modular components and role-based views (Attendee, Organizer, Staff, Admin).
+* Backend: Node.js + Express.js REST API with Mongoose ODM for MongoDB.
+* Security: JWT authentication, bcrypt password hashing, and HMAC SHA256 payment signature verification.
+10.4. Coding & Maintenance Protocols
+* Consistency: Adhere strictly to naming conventions and architectural patterns defined across all 10 project documents.
+* Modularity: Keep functions small, single-purpose, and fully documented.
+* Error Handling: Implement robust try/catch blocks on backend controllers and clear user-facing feedback on frontend components.
+10.5. Assumptions & Unresolved Questions
+* Assumptions: Agents have access to workspace repository files and environment configuration templates (.env.example).
+* Unresolved Questions: None. Agent guidelines are fully defined.

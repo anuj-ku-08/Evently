@@ -1,0 +1,406 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Platform user account with role-based access control across Attendee, Organizer, Staff, and Admin tiers.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "organization": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ATTENDEE", "ORGANIZER", "STAFF", "ADMIN"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Published or draft event listing with multi-tier ticket inventory.",
+      "type": "object",
+      "properties": {
+        "organizerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "organizerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+        },
+        "bannerImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "PUBLISHED", "CANCELLED"]
+        },
+        "ticketTiers": {
+          "type": "array",
+          "description": "Bounded list of up to 8 ticket tiers with price, capacity, and soldCount."
+        },
+        "checkedInCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "organizerId",
+        "organizerName",
+        "title",
+        "description",
+        "bannerImage",
+        "category",
+        "venue",
+        "date",
+        "time",
+        "status",
+        "ticketTiers",
+        "checkedInCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Verified Razorpay order and multi-tier ticket purchase record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "organizerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "eventId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "eventTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "attendeeName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "attendeeEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "items": {
+          "type": "array",
+          "description": "Bounded list of up to 8 tier line items."
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "razorpayOrderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "razorpayPaymentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "razorpaySignature": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "CONFIRMED", "FAILED", "CANCELLED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "organizerId",
+        "eventId",
+        "eventTitle",
+        "attendeeName",
+        "attendeeEmail",
+        "items",
+        "totalAmount",
+        "currency",
+        "razorpayOrderId",
+        "razorpayPaymentId",
+        "razorpaySignature",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Issued digital pass with cryptographically signed QR token and single-use check-in state.",
+      "type": "object",
+      "properties": {
+        "bookingId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "eventId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "eventTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "eventDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "eventVenue": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "organizerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "attendeeName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tierId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tierName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "qrCodeToken": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "isUsed": {
+          "type": "boolean"
+        },
+        "checkedInAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "checkedInBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "bookingId",
+        "eventId",
+        "eventTitle",
+        "eventDate",
+        "eventVenue",
+        "organizerId",
+        "userId",
+        "attendeeName",
+        "tierId",
+        "tierName",
+        "qrCodeToken",
+        "isUsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "Real-time developer lead pipeline generated from registrations, bookings, and event inquiries.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "organization": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "source": {
+          "type": "string",
+          "enum": ["SIGNUP", "BOOKING", "INQUIRY"]
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "eventTitle": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "interestCategory": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "totalValue": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "name", "email", "source", "totalValue", "createdAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted system admin marker collection.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Stores user profile and role assignment."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Stores active, draft, and cancelled events with multi-tier ticket inventory."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Stores Razorpay-verified ticket purchase orders."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Stores individual signed QR code tickets and check-in state."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Real-time developer lead capture stream."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin marker documents for RBAC lookups."
+    }
+  }
+}

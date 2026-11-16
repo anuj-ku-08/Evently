@@ -1,0 +1,482 @@
+import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { addDoc, collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { CheckCircle2, Minus, Plus, X } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { createRazorpayOrder, verifyRazorpayPayment } from '../lib/api';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { formatEventDate, formatINR } from '../lib/format';
+import { FIELD_LIMITS } from '../types/evently';
+import type { EventItem } from '../types/evently';
+
+interface RazorpaySuccessResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: { name?: string; email?: string; contact?: string };
+  theme?: { color?: string };
+  handler: (response: RazorpaySuccessResponse) => void;
+  modal?: { ondismiss?: () => void };
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayOptions) => { open: () => void };
+  }
+}
+
+interface EventDetailModalProps {
+  event: EventItem | null;
+  onClose: () => void;
+  onRequireAuth: () => void;
+  onGoToWallet: () => void;
+}
+
+export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }: EventDetailModalProps) {
+  const { firebaseUser, profile } = useAuth();
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmedBookingId, setConfirmedBookingId] = useState<string | null>(null);
+  const [showInquiry, setShowInquiry] = useState(false);
+  const [inquiryPhone, setInquiryPhone] = useState('');
+  const [inquiryOrg, setInquiryOrg] = useState('');
+  const [inquirySent, setInquirySent] = useState(false);
+
+  const selectedItems = useMemo(() => {
+    if (!event) return [];
+    return event.ticketTiers
+      .map((tier) => ({
+        tier,
+        quantity: quantities[tier.id] || 0,
+      }))
+      .filter((item) => item.quantity > 0);
+  }, [event, quantities]);
+
+  const totalAmount = useMemo(
+    () => selectedItems.reduce((sum, item) => sum + item.tier.price * item.quantity, 0),
+    [selectedItems]
+  );
+
+  if (!event) return null;
+  const activeEvent = event;
+
+  function adjustQty(tierId: string, delta: number, maxAvailable: number) {
+    setError(null);
+    setQuantities((prev) => {
+      const current = prev[tierId] || 0;
+      const next = Math.max(0, Math.min(maxAvailable, Math.min(10, current + delta)));
+      return { ...prev, [tierId]: next };
+    });
+  }
+
+  async function handleCheckout() {
+    if (!firebaseUser || !profile) {
+      onRequireAuth();
+      return;
+    }
+    if (selectedItems.length === 0) {
+      setError('Select at least one ticket tier to proceed.');
+      return;
+    }
+    if (!window.Razorpay) {
+      setError('Razorpay Checkout script is still loading. Please try again in a moment.');
+      return;
+    }
+
+    setProcessing(true);
+    setError(null);
+
+    try {
+      const order = await createRazorpayOrder(
+        activeEvent.id,
+        selectedItems.map((i) => ({ tierId: i.tier.id, quantity: i.quantity }))
+      );
+
+      const rzp = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Evently',
+        description: activeEvent.title,
+        order_id: order.orderId,
+        prefill: {
+          name: profile.name,
+          email: profile.email,
+          contact: profile.phone || '',
+        },
+        theme: { color: '#000000' },
+        modal: {
+          ondismiss: () => setProcessing(false),
+        },
+        handler: async (rzpResponse) => {
+          try {
+            const bookingId = `bkg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            const verification = await verifyRazorpayPayment({
+              bookingId,
+              eventId: activeEvent.id,
+              razorpayOrderId: rzpResponse.razorpay_order_id,
+              razorpayPaymentId: rzpResponse.razorpay_payment_id,
+              razorpaySignature: rzpResponse.razorpay_signature,
+              items: order.verifiedItems.map((vi) => ({
+                tierId: vi.tierId,
+                tierName: vi.tierName,
+                quantity: vi.quantity,
+              })),
+            });
+
+            // Atomic Firestore transaction: update tier capacities, record booking, issue QR tickets, and log real-time lead
+            await runTransaction(db, async (tx) => {
+              const eventRef = doc(db, 'events', activeEvent.id);
+              const eventSnap = await tx.get(eventRef);
+              if (!eventSnap.exists()) throw new Error('Event is no longer available.');
+
+              const liveEvent = eventSnap.data() as EventItem;
+              const updatedTiers = liveEvent.ticketTiers.map((tier) => {
+                const match = order.verifiedItems.find((vi) => vi.tierId === tier.id);
+                if (!match) return tier;
+                if (tier.soldCount + match.quantity > tier.capacity) {
+                  throw new Error(`Insufficient remaining inventory for ${tier.name}.`);
+                }
+                return { ...tier, soldCount: tier.soldCount + match.quantity };
+              });
+
+              tx.update(eventRef, {
+                ticketTiers: updatedTiers,
+                updatedAt: serverTimestamp(),
+              });
+
+              tx.set(doc(db, 'bookings', bookingId), {
+                userId: firebaseUser.uid,
+                organizerId: activeEvent.organizerId,
+                eventId: activeEvent.id,
+                eventTitle: activeEvent.title,
+                attendeeName: profile.name,
+                attendeeEmail: profile.email,
+                items: order.verifiedItems,
+                totalAmount: order.totalAmount,
+                currency: order.currency,
+                razorpayOrderId: rzpResponse.razorpay_order_id,
+                razorpayPaymentId: rzpResponse.razorpay_payment_id,
+                razorpaySignature: rzpResponse.razorpay_signature,
+                status: 'CONFIRMED',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+
+              for (const issued of verification.issuedTickets) {
+                tx.set(doc(db, 'tickets', issued.ticketId), {
+                  bookingId,
+                  eventId: activeEvent.id,
+                  eventTitle: activeEvent.title,
+                  eventDate: activeEvent.date,
+                  eventVenue: activeEvent.venue,
+                  organizerId: activeEvent.organizerId,
+                  userId: firebaseUser.uid,
+                  attendeeName: profile.name,
+                  tierId: issued.tierId,
+                  tierName: issued.tierName,
+                  qrCodeToken: issued.qrCodeToken,
+                  isUsed: false,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+
+              const leadId = `lead_${bookingId}`;
+              tx.set(doc(db, 'leads', leadId), {
+                userId: firebaseUser.uid,
+                name: profile.name,
+                email: profile.email,
+                ...(profile.phone ? { phone: profile.phone } : {}),
+                ...(profile.organization ? { organization: profile.organization } : {}),
+                source: 'BOOKING',
+                eventId: activeEvent.id,
+                eventTitle: activeEvent.title,
+                interestCategory: activeEvent.category,
+                totalValue: order.totalAmount,
+                createdAt: serverTimestamp(),
+              });
+            });
+
+            setConfirmedBookingId(bookingId);
+            setQuantities({});
+          } catch (txErr) {
+            if (txErr instanceof Error && txErr.message.includes('Missing or insufficient permissions')) {
+              handleFirestoreError(txErr, OperationType.WRITE, 'bookings');
+            }
+            setError(txErr instanceof Error ? txErr.message : 'Unable to finalize booking.');
+          } finally {
+            setProcessing(false);
+          }
+        },
+      });
+
+      rzp.open();
+    } catch (err) {
+      setProcessing(false);
+      setError(err instanceof Error ? err.message : 'Payment initialization failed.');
+    }
+  }
+
+  async function handleInquirySubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!firebaseUser || !profile) {
+      onRequireAuth();
+      return;
+    }
+    try {
+      await addDoc(collection(db, 'leads'), {
+        userId: firebaseUser.uid,
+        name: profile.name,
+        email: profile.email,
+        ...(inquiryPhone.trim() ? { phone: inquiryPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX) } : {}),
+        ...(inquiryOrg.trim() ? { organization: inquiryOrg.trim().slice(0, FIELD_LIMITS.ORG_MAX) } : {}),
+        source: 'INQUIRY',
+        eventId: activeEvent.id,
+        eventTitle: activeEvent.title,
+        interestCategory: activeEvent.category,
+        totalValue: 0,
+        createdAt: serverTimestamp(),
+      });
+      setInquirySent(true);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'leads');
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="event-detail-title"
+    >
+      <div className="my-8 w-full max-w-4xl border border-white/30 bg-[#111111] overflow-hidden">
+        {/* Banner Header */}
+        <div className="relative aspect-[21/9] w-full bg-black border-b border-white/15">
+          <img
+            src={activeEvent.bannerImage}
+            alt={activeEvent.title}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover opacity-80"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-black/40 to-transparent" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close event details"
+            className="absolute right-4 top-4 border border-white/30 bg-black/90 p-2.5 text-white hover:bg-black cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="p-6 sm:p-8">
+          {confirmedBookingId ? (
+            <div className="py-10 text-center space-y-5">
+              <CheckCircle2 className="mx-auto h-12 w-12 text-[#16A34A]" />
+              <div>
+                <p className="text-xs font-semibold tracking-[0.2em] text-white/60 uppercase">
+                  Payment Verified · Passes Issued
+                </p>
+                <h3 className="font-display mt-2 text-3xl font-bold text-white">Booking Confirmed</h3>
+                <p className="mt-2 font-mono text-xs text-white/60">Order Reference: {confirmedBookingId}</p>
+              </div>
+              <p className="mx-auto max-w-md text-sm text-white/75">
+                Your cryptographically signed QR tickets are ready in your digital wallet and synced live for gate entry.
+              </p>
+              <div className="pt-2 flex flex-wrap justify-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmedBookingId(null);
+                    onClose();
+                    onGoToWallet();
+                  }}
+                  className="border border-white bg-white px-8 py-4 text-xs font-semibold tracking-wider text-black uppercase hover:bg-white/90 cursor-pointer"
+                >
+                  Open My Passes
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              {/* Left: Event Editorial Context */}
+              <div className="lg:col-span-7 space-y-5">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-white/65">
+                  <span>{activeEvent.category}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{formatEventDate(activeEvent.date)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{activeEvent.time}</span>
+                </div>
+
+                <h2 id="event-detail-title" className="font-display text-3xl sm:text-4xl font-bold text-white">
+                  {activeEvent.title}
+                </h2>
+
+                <div className="border-y border-white/15 py-4 text-sm text-white/75 space-y-1">
+                  <p>
+                    <span className="text-white/45 uppercase text-xs tracking-wider mr-2">Venue</span>
+                    {activeEvent.venue}
+                  </p>
+                  <p>
+                    <span className="text-white/45 uppercase text-xs tracking-wider mr-2">Host</span>
+                    {activeEvent.organizerName}
+                  </p>
+                </div>
+
+                <p className="text-sm leading-relaxed text-white/80 whitespace-pre-line">
+                  {activeEvent.description}
+                </p>
+
+                {/* Corporate / VIP Lead Inquiry */}
+                <div className="pt-2">
+                  {!showInquiry ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowInquiry(true)}
+                      className="text-xs font-semibold tracking-wider text-white/70 underline underline-offset-4 hover:text-white uppercase cursor-pointer"
+                    >
+                      Request Group or Corporate Pass Inquiry
+                    </button>
+                  ) : inquirySent ? (
+                    <p className="border border-white/25 bg-black p-4 text-xs text-white">
+                      Inquiry logged in real time. Our concierge team will reach out via your registered email.
+                    </p>
+                  ) : (
+                    <form onSubmit={handleInquirySubmit} className="border border-white/20 bg-black p-4 space-y-3">
+                      <p className="text-xs font-semibold tracking-wider text-white uppercase">
+                        Concierge Lead Inquiry
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="tel"
+                          required
+                          maxLength={FIELD_LIMITS.PHONE_MAX}
+                          value={inquiryPhone}
+                          onChange={(e) => setInquiryPhone(e.target.value)}
+                          placeholder="Contact Phone"
+                          className="border border-white/25 bg-[#111111] px-3 py-2 text-xs text-white focus:border-white focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          maxLength={FIELD_LIMITS.ORG_MAX}
+                          value={inquiryOrg}
+                          onChange={(e) => setInquiryOrg(e.target.value)}
+                          placeholder="Company / Group Name"
+                          className="border border-white/25 bg-[#111111] px-3 py-2 text-xs text-white focus:border-white focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="border border-white/40 bg-black px-4 py-2 text-xs font-semibold text-white uppercase hover:bg-[#111111] cursor-pointer"
+                      >
+                        Submit Inquiry
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Multi-Tier Ticket Selection & Razorpay Checkout */}
+              <div className="lg:col-span-5 border border-white/20 bg-black p-6 flex flex-col justify-between">
+                <div>
+                  <p className="text-xs font-semibold tracking-[0.2em] text-white/55 uppercase">
+                    Select Passes
+                  </p>
+                  <div className="mt-4 space-y-3">
+                    {activeEvent.ticketTiers.map((tier) => {
+                      const remaining = Math.max(0, tier.capacity - tier.soldCount);
+                      const qty = quantities[tier.id] || 0;
+                      return (
+                        <div
+                          key={tier.id}
+                          className="flex items-center justify-between gap-4 border border-[#374151] bg-[#111111] p-4"
+                        >
+                          <div>
+                            <p className="text-sm font-semibold text-white">{tier.name}</p>
+                            <p className="mt-0.5 font-mono text-xs text-white/75 tabular-nums">
+                              {formatINR(tier.price)}
+                            </p>
+                            <p className="mt-1 font-mono text-[11px] text-white/50 tabular-nums">
+                              {remaining} of {tier.capacity} left
+                            </p>
+                          </div>
+
+                          <div className="flex items-center border border-white/25 bg-black">
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(tier.id, -1, remaining)}
+                              disabled={qty === 0}
+                              aria-label={`Decrease ${tier.name} quantity`}
+                              className="p-2.5 text-white/80 hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-8 text-center font-mono text-xs font-semibold tabular-nums">
+                              {qty}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => adjustQty(tier.id, 1, remaining)}
+                              disabled={qty >= remaining}
+                              aria-label={`Increase ${tier.name} quantity`}
+                              className="p-2.5 text-white/80 hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-6 border-t border-white/15 pt-5 space-y-4">
+                  <div className="flex items-baseline justify-between">
+                    <span className="text-xs font-semibold tracking-wider text-white/60 uppercase">
+                      Total Payable
+                    </span>
+                    <span className="font-mono text-2xl font-semibold text-white tabular-nums">
+                      {formatINR(totalAmount)}
+                    </span>
+                  </div>
+
+                  {error && (
+                    <div className="border border-[#E5484D] bg-[#111111] p-3 text-xs text-[#E5484D]" role="alert">
+                      {error}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleCheckout}
+                    disabled={processing || totalAmount <= 0}
+                    className="w-full border border-white bg-white py-4 text-xs font-semibold tracking-wider text-black uppercase transition-colors duration-150 hover:bg-white/90 disabled:opacity-40 cursor-pointer"
+                  >
+                    {processing
+                      ? 'Initializing Razorpay...'
+                      : firebaseUser
+                      ? 'Proceed to Razorpay Checkout'
+                      : 'Sign In to Book Passes'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

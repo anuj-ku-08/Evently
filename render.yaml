@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: evently
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: TICKET_SIGNING_SECRET
+        generateValue: true
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: VITE_LEGAL_BUSINESS_NAME
+        value: Evently
+      - key: VITE_SUPPORT_EMAIL
+        value: yogendrababu899@gmail.com
+      - key: VITE_SUPPORT_PHONE
+        sync: false
+      - key: VITE_BUSINESS_ADDRESS
+        sync: false

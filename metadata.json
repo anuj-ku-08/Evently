@@ -1,0 +1,6 @@
+{
+  "name": "Evently",
+  "description": "Real-time event discovery, multi-tier Razorpay ticketing, cryptographic QR check-in, and live lead pipeline.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
