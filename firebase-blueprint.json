@@ -312,6 +312,11 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "maxLength": 128
         },
+        "organizerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
         "name": {
           "type": "string",
           "maxLength": 100

@@ -10,7 +10,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import type { User } from 'firebase/auth';
-import { addDoc, collection, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { FIELD_LIMITS } from '../types/evently';
 import type { UserProfile } from '../types/evently';
@@ -130,10 +130,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        await addDoc(collection(db, 'leads'), {
+        const safeName = cleanName.length >= 2 ? cleanName : (cleanEmail.split('@')[0] || 'Member').slice(0, FIELD_LIMITS.NAME_MAX);
+        await setDoc(doc(db, 'leads', `lead_signup_${cred.user.uid}`), {
           userId: cred.user.uid,
-          name: cleanName,
-          email: cleanEmail,
+          name: safeName,
+          email: cleanEmail.slice(0, 160),
           ...(phone?.trim() ? { phone: phone.trim().slice(0, FIELD_LIMITS.PHONE_MAX) } : {}),
           ...(organization?.trim() ? { organization: organization.trim().slice(0, FIELD_LIMITS.ORG_MAX) } : {}),
           source: 'SIGNUP',
@@ -141,8 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           totalValue: 0,
           createdAt: serverTimestamp(),
         });
-      } catch {
-        // Non-blocking if lead creation hits transient network issue
+      } catch (leadErr) {
+        console.error('Signup lead capture failed:', leadErr);
       }
 
       await sendEmailVerification(cred.user);

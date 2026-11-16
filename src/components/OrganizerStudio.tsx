@@ -1,18 +1,23 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Download, Plus, Trash2, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { formatEventDate, formatINR } from '../lib/format';
+import { exportLeadsToCsv, formatEventDate, formatINR, formatTimestamp } from '../lib/format';
 import { EVENT_CATEGORIES, FIELD_LIMITS, PRESET_BANNERS } from '../types/evently';
-import type { BookingRecord, EventItem, EventStatus, TicketTier } from '../types/evently';
+import type { BookingRecord, EventItem, EventStatus, LeadRecord, TicketTier } from '../types/evently';
 
 interface OrganizerStudioProps {
   events: EventItem[];
   bookings: BookingRecord[];
+  leads: LeadRecord[];
   loading: boolean;
+  leadsLoading?: boolean;
+  leadsError?: string | null;
 }
+
+type StudioTab = 'events' | 'leads';
 
 interface DraftTier {
   id: string;
@@ -27,8 +32,18 @@ const DEFAULT_TIERS: DraftTier[] = [
   { id: 'vip', name: 'VIP', price: '1499', capacity: '40', soldCount: 0 },
 ];
 
-export function OrganizerStudio({ events, bookings, loading }: OrganizerStudioProps) {
+export function OrganizerStudio({
+  events,
+  bookings,
+  leads,
+  loading,
+  leadsLoading = false,
+  leadsError = null,
+}: OrganizerStudioProps) {
   const { firebaseUser, profile } = useAuth();
+  const [studioTab, setStudioTab] = useState<StudioTab>('events');
+  const [leadSourceFilter, setLeadSourceFilter] = useState<'ALL' | 'BOOKING' | 'INQUIRY'>('ALL');
+  const [leadEventFilter, setLeadEventFilter] = useState<string>('ALL');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -52,8 +67,16 @@ export function OrganizerStudio({ events, bookings, loading }: OrganizerStudioPr
     );
     const totalCheckIns = events.reduce((s, evt) => s + (evt.checkedInCount || 0), 0);
     const publishedCount = events.filter((e) => e.status === 'PUBLISHED').length;
-    return { grossRevenue, ticketsSold, totalCheckIns, publishedCount };
-  }, [events, bookings]);
+    return { grossRevenue, ticketsSold, totalCheckIns, publishedCount, totalLeads: leads.length };
+  }, [events, bookings, leads.length]);
+
+  const filteredLeads = useMemo(() => {
+    return leads.filter((lead) => {
+      if (leadSourceFilter !== 'ALL' && lead.source !== leadSourceFilter) return false;
+      if (leadEventFilter !== 'ALL' && lead.eventId !== leadEventFilter) return false;
+      return true;
+    });
+  }, [leads, leadSourceFilter, leadEventFilter]);
 
   function openCreate() {
     setEditingId(null);
@@ -186,8 +209,8 @@ export function OrganizerStudio({ events, bookings, loading }: OrganizerStudioPr
         </button>
       </div>
 
-      {/* 4-Column KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border border-[#374151] bg-black divide-y lg:divide-y-0 lg:divide-x divide-[#374151]">
+      {/* 5-Column KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border border-[#374151] bg-black divide-y lg:divide-y-0 lg:divide-x divide-[#374151]">
         <div className="p-6">
           <p className="text-[11px] font-semibold tracking-[0.2em] text-white/55 uppercase">Active Events</p>
           <p className="font-mono mt-2 text-3xl font-semibold text-white tabular-nums">
@@ -212,77 +235,218 @@ export function OrganizerStudio({ events, bookings, loading }: OrganizerStudioPr
             {metrics.totalCheckIns}
           </p>
         </div>
+        <div className="p-6">
+          <p className="text-[11px] font-semibold tracking-[0.2em] text-white/55 uppercase">Event Leads</p>
+          <p className="font-mono mt-2 text-3xl font-semibold text-white tabular-nums">
+            {metrics.totalLeads}
+          </p>
+        </div>
+      </div>
+
+      {/* Studio Navigation Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto border-b border-white/15 pb-4">
+        <button
+          type="button"
+          onClick={() => setStudioTab('events')}
+          className={`px-4 py-2 text-xs font-semibold uppercase tracking-wider border whitespace-nowrap shrink-0 cursor-pointer ${
+            studioTab === 'events'
+              ? 'border-white bg-white text-black'
+              : 'border-white/20 bg-black text-white/70 hover:border-white/50 hover:text-white'
+          }`}
+        >
+          Your Events ({events.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setStudioTab('leads')}
+          className={`px-4 py-2 text-xs font-semibold uppercase tracking-wider border whitespace-nowrap shrink-0 cursor-pointer ${
+            studioTab === 'leads'
+              ? 'border-white bg-white text-black'
+              : 'border-white/20 bg-black text-white/70 hover:border-white/50 hover:text-white'
+          }`}
+        >
+          Event Leads &amp; Inquiries ({leads.length})
+        </button>
       </div>
 
       {/* Events Management Table */}
-      <div className="space-y-4">
-        <h2 className="font-display text-2xl font-bold text-white">Your Events</h2>
+      {studioTab === 'events' && (
+        <div className="space-y-4">
+          <h2 className="font-display text-2xl font-bold text-white">Your Events</h2>
 
-        {loading && <div className="h-40 border border-[#374151] bg-[#111111] animate-pulse" />}
+          {loading && <div className="h-40 border border-[#374151] bg-[#111111] animate-pulse" />}
 
-        {!loading && events.length === 0 && (
-          <div className="border border-white/20 bg-[#111111] p-10 text-center rounded-md space-y-3">
-            <p className="font-display text-xl font-bold text-white">No events published yet</p>
-            <p className="text-xs text-white/60">
-              Create your first multi-tier event to start accepting live Razorpay bookings.
-            </p>
+          {!loading && events.length === 0 && (
+            <div className="border border-white/20 bg-[#111111] p-10 text-center rounded-md space-y-3">
+              <p className="font-display text-xl font-bold text-white">No events published yet</p>
+              <p className="text-xs text-white/60">
+                Create your first multi-tier event to start accepting live Razorpay bookings.
+              </p>
+            </div>
+          )}
+
+          {!loading && events.length > 0 && (
+            <div className="overflow-x-auto border border-[#374151] bg-black">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-white/15 bg-[#111111] text-white/60 uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3">Title</th>
+                    <th className="px-4 py-3">Date &amp; Venue</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Sold / Capacity</th>
+                    <th className="px-4 py-3 text-right">Checked-In</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {events.map((evt) => {
+                    const sold = evt.ticketTiers.reduce((s, t) => s + t.soldCount, 0);
+                    const cap = evt.ticketTiers.reduce((s, t) => s + t.capacity, 0);
+                    return (
+                      <tr key={evt.id} className="hover:bg-[#111111]">
+                        <td className="px-4 py-3.5 font-medium text-white">{evt.title}</td>
+                        <td className="px-4 py-3.5 text-white/70">
+                          {formatEventDate(evt.date)} · {evt.venue}
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-white">{evt.status}</td>
+                        <td className="px-4 py-3.5 font-mono text-right tabular-nums text-white">
+                          {sold} / {cap}
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-right tabular-nums text-white">
+                          {evt.checkedInCount}
+                        </td>
+                        <td className="px-4 py-3.5 text-right space-x-3 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(evt)}
+                            className="text-white/80 hover:text-white underline underline-offset-4 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(evt.id)}
+                            className="text-[#E5484D] hover:underline underline-offset-4 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Organizer Event Leads & Inquiries Table */}
+      {studioTab === 'leads' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['ALL', 'BOOKING', 'INQUIRY'] as const).map((src) => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => setLeadSourceFilter(src)}
+                  className={`px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider border cursor-pointer ${
+                    leadSourceFilter === src
+                      ? 'border-white bg-[#111111] text-white'
+                      : 'border-white/15 bg-black text-white/55 hover:text-white'
+                  }`}
+                >
+                  {src}
+                </button>
+              ))}
+              {events.length > 0 && (
+                <select
+                  value={leadEventFilter}
+                  onChange={(e) => setLeadEventFilter(e.target.value)}
+                  aria-label="Filter leads by event"
+                  className="border border-white/25 bg-black px-3 py-1.5 text-[11px] font-medium text-white focus:border-white focus:outline-none"
+                >
+                  <option value="ALL">All Events</option>
+                  {events.map((evt) => (
+                    <option key={evt.id} value={evt.id}>
+                      {evt.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => exportLeadsToCsv(filteredLeads)}
+              disabled={filteredLeads.length === 0}
+              className="inline-flex items-center gap-2 border border-white/30 bg-black px-4 py-2 text-xs font-semibold tracking-wider text-white uppercase hover:border-white hover:bg-[#111111] disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export CSV
+            </button>
           </div>
-        )}
 
-        {!loading && events.length > 0 && (
+          {leadsError && (
+            <div className="border border-[#E5484D] bg-[#111111] px-4 py-3 text-xs text-[#E5484D]" role="alert">
+              Unable to load event leads: {leadsError}
+            </div>
+          )}
+
           <div className="overflow-x-auto border border-[#374151] bg-black">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-white/15 bg-[#111111] text-white/60 uppercase tracking-wider">
                 <tr>
-                  <th className="px-4 py-3">Title</th>
-                  <th className="px-4 py-3">Date &amp; Venue</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Sold / Capacity</th>
-                  <th className="px-4 py-3 text-right">Checked-In</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Phone / Org</th>
+                  <th className="px-4 py-3">Source</th>
+                  <th className="px-4 py-3">Event</th>
+                  <th className="px-4 py-3 text-right">Value</th>
+                  <th className="px-4 py-3">Captured</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
-                {events.map((evt) => {
-                  const sold = evt.ticketTiers.reduce((s, t) => s + t.soldCount, 0);
-                  const cap = evt.ticketTiers.reduce((s, t) => s + t.capacity, 0);
-                  return (
-                    <tr key={evt.id} className="hover:bg-[#111111]">
-                      <td className="px-4 py-3.5 font-medium text-white">{evt.title}</td>
-                      <td className="px-4 py-3.5 text-white/70">
-                        {formatEventDate(evt.date)} · {evt.venue}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-white">{evt.status}</td>
-                      <td className="px-4 py-3.5 font-mono text-right tabular-nums text-white">
-                        {sold} / {cap}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-right tabular-nums text-white">
-                        {evt.checkedInCount}
-                      </td>
-                      <td className="px-4 py-3.5 text-right space-x-3 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(evt)}
-                          className="text-white/80 hover:text-white underline underline-offset-4 cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(evt.id)}
-                          className="text-[#E5484D] hover:underline underline-offset-4 cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {leadsLoading && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-white/50">
+                      Syncing event leads...
+                    </td>
+                  </tr>
+                )}
+                {!leadsLoading && !leadsError && filteredLeads.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-white/50">
+                      No event leads or corporate inquiries captured for your events yet.
+                    </td>
+                  </tr>
+                )}
+                {filteredLeads.map((lead) => (
+                  <tr key={lead.id} className="hover:bg-[#111111]">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-white">{lead.name}</p>
+                      <p className="font-mono text-[11px] text-white/60">{lead.email}</p>
+                    </td>
+                    <td className="px-4 py-3 text-white/70">
+                      {lead.phone || '—'} · {lead.organization || '—'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-white">{lead.source}</td>
+                    <td className="px-4 py-3 text-white/80">
+                      {lead.eventTitle || lead.interestCategory || 'Event'}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-right tabular-nums text-white">
+                      {formatINR(lead.totalValue || 0)}
+                    </td>
+                    <td className="px-4 py-3 text-white/60 whitespace-nowrap">
+                      {formatTimestamp(lead.createdAt)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Create / Edit Event Modal */}
       {drawerOpen && (

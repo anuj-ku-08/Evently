@@ -170,16 +170,19 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
         }
 
         const leadId = `lead_${bookingId}`;
+        const safeName = (profile.name?.trim() || 'Member').slice(0, FIELD_LIMITS.NAME_MAX);
+        const safeLeadName = safeName.length >= 2 ? safeName : 'Member';
         tx.set(doc(db, 'leads', leadId), {
           userId: firebaseUser.uid,
-          name: profile.name,
-          email: profile.email,
-          ...(profile.phone ? { phone: profile.phone } : {}),
-          ...(profile.organization ? { organization: profile.organization } : {}),
+          organizerId: activeEvent.organizerId,
+          name: safeLeadName,
+          email: (profile.email?.trim() || firebaseUser.email || 'user@evently.app').slice(0, 160),
+          ...(profile.phone?.trim() ? { phone: profile.phone.trim().slice(0, FIELD_LIMITS.PHONE_MAX) } : {}),
+          ...(profile.organization?.trim() ? { organization: profile.organization.trim().slice(0, FIELD_LIMITS.ORG_MAX) } : {}),
           source: 'BOOKING',
           eventId: activeEvent.id,
-          eventTitle: activeEvent.title,
-          interestCategory: activeEvent.category,
+          eventTitle: activeEvent.title.slice(0, FIELD_LIMITS.TITLE_MAX),
+          interestCategory: activeEvent.category.slice(0, FIELD_LIMITS.CATEGORY_MAX),
           totalValue: order.totalAmount,
           createdAt: serverTimestamp(),
         });
@@ -268,22 +271,27 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
       onRequireAuth();
       return;
     }
+    setError(null);
     try {
+      const safeName = (profile.name?.trim() || 'Member').slice(0, FIELD_LIMITS.NAME_MAX);
+      const safeLeadName = safeName.length >= 2 ? safeName : 'Member';
       await addDoc(collection(db, 'leads'), {
         userId: firebaseUser.uid,
-        name: profile.name,
-        email: profile.email,
+        organizerId: activeEvent.organizerId,
+        name: safeLeadName,
+        email: (profile.email?.trim() || firebaseUser.email || 'user@evently.app').slice(0, 160),
         ...(inquiryPhone.trim() ? { phone: inquiryPhone.trim().slice(0, FIELD_LIMITS.PHONE_MAX) } : {}),
         ...(inquiryOrg.trim() ? { organization: inquiryOrg.trim().slice(0, FIELD_LIMITS.ORG_MAX) } : {}),
         source: 'INQUIRY',
         eventId: activeEvent.id,
-        eventTitle: activeEvent.title,
-        interestCategory: activeEvent.category,
+        eventTitle: activeEvent.title.slice(0, FIELD_LIMITS.TITLE_MAX),
+        interestCategory: activeEvent.category.slice(0, FIELD_LIMITS.CATEGORY_MAX),
         totalValue: 0,
         createdAt: serverTimestamp(),
       });
       setInquirySent(true);
     } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit inquiry.');
       handleFirestoreError(err, OperationType.CREATE, 'leads');
     }
   }

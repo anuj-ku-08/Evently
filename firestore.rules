@@ -35,23 +35,34 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
-      return isSignedIn() && (
-        isBootstrappedAdmin() ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+    function hasUserProfile() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
     function getUserRole() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
     }
 
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (hasUserProfile() && getUserRole() == 'ADMIN')
+      );
+    }
+
     function isOrganizer() {
-      return isSignedIn() && getUserRole() in ['ORGANIZER', 'ADMIN'];
+      return isSignedIn() && (
+        isAdmin() ||
+        (hasUserProfile() && getUserRole() in ['ORGANIZER', 'ADMIN'])
+      );
     }
 
     function isStaff() {
-      return isSignedIn() && getUserRole() in ['STAFF', 'ADMIN'];
+      return isSignedIn() && (
+        isAdmin() ||
+        (hasUserProfile() && getUserRole() in ['STAFF', 'ADMIN'])
+      );
     }
 
     // Entity Validation Blueprints
@@ -160,11 +171,12 @@ service cloud.firestore {
     function isValidLead(data) {
       return data.keys().hasAll(['userId', 'name', 'email', 'source', 'totalValue', 'createdAt'])
         && data.keys().hasOnly([
-          'userId', 'name', 'email', 'phone', 'organization',
+          'userId', 'organizerId', 'name', 'email', 'phone', 'organization',
           'source', 'eventId', 'eventTitle', 'interestCategory',
           'totalValue', 'createdAt'
         ])
         && isValidId(data.userId)
+        && (!('organizerId' in data) || isValidId(data.organizerId))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
@@ -188,7 +200,7 @@ service cloud.firestore {
     // 1. Users Collection (Owner-only PII isolation + Role escalation guard)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
 
       allow create: if isValidId(userId)
         && isOwner(userId)
@@ -212,15 +224,15 @@ service cloud.firestore {
     // 2. Admins Marker Collection
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create, update: if isValidId(userId) && isAdmin() && isValidAdminMarker(incoming(), userId) && incoming().createdAt == request.time;
-      allow delete: if isValidId(userId) && isBootstrappedAdmin();
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // 3. Events Collection
     match /events/{eventId} {
       allow get: if isValidId(eventId) && (existing().status == 'PUBLISHED' || (isSignedIn() && (existing().organizerId == request.auth.uid || isAdmin())));
-      allow list: if resource.data.status == 'PUBLISHED' || (isSignedIn() && (resource.data.organizerId == request.auth.uid || isBootstrappedAdmin()));
+      allow list: if resource.data.status == 'PUBLISHED' || (isSignedIn() && (resource.data.organizerId == request.auth.uid || isAdmin()));
 
       allow create: if isValidId(eventId)
         && isSignedIn()
@@ -270,7 +282,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         resource.data.organizerId == request.auth.uid ||
-        isBootstrappedAdmin()
+        isAdmin()
       );
 
       allow create: if isValidId(bookingId)
@@ -303,7 +315,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (
         resource.data.userId == request.auth.uid ||
         resource.data.organizerId == request.auth.uid ||
-        isBootstrappedAdmin()
+        isAdmin()
       );
 
       allow create: if isValidId(ticketId)
@@ -339,14 +351,33 @@ service cloud.firestore {
 
     // 6. Leads Collection (Real-Time Developer Lead Pipeline)
     match /leads/{leadId} {
-      allow get: if isValidId(leadId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isBootstrappedAdmin());
+      allow get: if isValidId(leadId) && isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        (('organizerId' in existing()) && existing().organizerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.organizerId == request.auth.uid ||
+        isAdmin()
+      );
 
       allow create: if isValidId(leadId)
         && isSignedIn()
         && isValidLead(incoming())
-        && incoming().userId == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (incoming().userId == request.auth.uid || isAdmin());
+
+      allow update: if isValidId(leadId)
+        && isAdmin()
+        && isValidLead(incoming())
+        && incoming().userId == existing().userId
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'organizerId', 'name', 'email', 'phone', 'organization',
+          'eventId', 'eventTitle', 'interestCategory', 'totalValue'
+        ]);
     }
   }
 }

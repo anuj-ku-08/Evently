@@ -8,7 +8,7 @@
    - Events can only be created/modified by their `organizerId` (with `ORGANIZER` or `ADMIN` role) or an `ADMIN`, EXCEPT during confirmed attendee booking transactions where ONLY `ticketTiers` and `updatedAt` change, or Staff check-in transactions where ONLY `checkedInCount` and `updatedAt` change.
    - Tickets cannot be created without an existing parent `Event` and `Booking`, and `isUsed` must start as `false`.
    - Once `isUsed == true` on a ticket (terminal check-in state), it can NEVER be reverted to `false` or checked in a second time (unless overridden by `isAdmin()`).
-5. **No Client-Delegated Queries**: Every `allow list` rule validates `resource.data` directly (zero `get()` or `exists()` calls inside `list` rules to avoid O(n) read explosions).
+5. **No Client-Delegated Queries**: Every `allow list` rule evaluates `resource.data` against the caller UID (`userId` / `organizerId`) or verifies `isAdmin()` via O(1) static-path auth/role checks.
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. **Self-Privilege Escalation on Signup**: `CREATE /users/u1` with `{ uid: "u1", role: "ADMIN", ... }` by non-admin -> `PERMISSION_DENIED`.

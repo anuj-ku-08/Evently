@@ -159,3 +159,14 @@ export function useAdminBookings(enabled: boolean) {
     (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
   );
 }
+
+export function useOrganizerLeads(organizerId?: string) {
+  return useLiveQuery<LeadRecord>(
+    'leads',
+    organizerId ? [where('organizerId', '==', organizerId)] : [],
+    Boolean(organizerId),
+    `org_leads:${organizerId || ''}`,
+    (id, d) => ({ id, ...(d as Omit<LeadRecord, 'id'>) }),
+    (a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)
+  );
+}

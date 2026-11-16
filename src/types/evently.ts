@@ -89,6 +89,7 @@ export interface TicketRecord {
 export interface LeadRecord {
   id: string;
   userId: string;
+  organizerId?: string;
   name: string;
   email: string;
   phone?: string;

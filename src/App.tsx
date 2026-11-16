@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   useOrganizerBookings,
   useOrganizerEvents,
+  useOrganizerLeads,
   usePublishedEvents,
   useUserBookings,
   useUserTickets,
@@ -79,6 +80,11 @@ function EventlyShell() {
   const { data: organizerBookings } = useOrganizerBookings(
     isOrganizerOrAdmin ? firebaseUser?.uid : undefined
   );
+  const {
+    data: organizerLeads,
+    loading: orgLeadsLoading,
+    error: orgLeadsError,
+  } = useOrganizerLeads(isOrganizerOrAdmin ? firebaseUser?.uid : undefined);
 
   // Route user to role-appropriate default workspace upon login
   useEffect(() => {
@@ -189,7 +195,10 @@ function EventlyShell() {
                 <OrganizerStudio
                   events={organizerEvents}
                   bookings={organizerBookings}
+                  leads={organizerLeads}
                   loading={orgEventsLoading}
+                  leadsLoading={orgLeadsLoading}
+                  leadsError={orgLeadsError}
                 />
               )}
 
