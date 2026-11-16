@@ -26,12 +26,14 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 
 export interface PaymentConfigResponse {
   configured: boolean;
+  mode: 'test' | 'live' | null;
   keyId: string | null;
   currency: string;
 }
 
 export interface CreateOrderResponse {
   success: boolean;
+  mode: 'test' | 'live';
   orderId: string;
   amount: number;
   currency: string;
@@ -44,6 +46,13 @@ export interface CreateOrderResponse {
     quantity: number;
     unitPrice: number;
   }>;
+}
+
+export interface TestAuthorizeResponse {
+  success: boolean;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
 }
 
 export interface VerifyPaymentResponse {
@@ -78,6 +87,14 @@ export async function getPaymentConfig(): Promise<PaymentConfigResponse> {
 
 export function createRazorpayOrder(eventId: string, items: Array<{ tierId: string; quantity: number }>) {
   return postJson<CreateOrderResponse>('/api/payments/create-order', { eventId, items });
+}
+
+export function authorizeTestPayment(payload: {
+  razorpayOrderId: string;
+  method: 'upi' | 'card' | 'netbanking';
+  outcome: 'success' | 'failure';
+}) {
+  return postJson<TestAuthorizeResponse>('/api/payments/test-authorize', payload);
 }
 
 export function verifyRazorpayPayment(payload: {

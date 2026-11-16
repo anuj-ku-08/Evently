@@ -145,11 +145,43 @@ function verifyTicketToken(token: string): {
   }
 }
 
-function getRazorpayCredentials(): { keyId: string; keySecret: string } | null {
-  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
-  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
-  if (!keyId || !keySecret) return null;
-  return { keyId, keySecret };
+function getRazorpayCredentials(): { keyId: string; keySecret: string; mode: 'test' | 'live' } | null {
+  const modeEnv = (process.env.RAZORPAY_MODE || 'auto').trim().toLowerCase();
+  const liveKeyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const liveKeySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  const testKeyId = process.env.RAZORPAY_TEST_KEY_ID?.trim();
+  const testKeySecret = process.env.RAZORPAY_TEST_KEY_SECRET?.trim();
+
+  if (modeEnv === 'live') {
+    if (!liveKeyId || !liveKeySecret) return null;
+    return { keyId: liveKeyId, keySecret: liveKeySecret, mode: 'live' };
+  }
+
+  if (modeEnv === 'test') {
+    if (testKeyId && testKeySecret) {
+      return { keyId: testKeyId, keySecret: testKeySecret, mode: 'test' };
+    }
+    if (liveKeyId && liveKeySecret && liveKeyId.startsWith('rzp_test_')) {
+      return { keyId: liveKeyId, keySecret: liveKeySecret, mode: 'test' };
+    }
+    return null;
+  }
+
+  // Auto mode: prefer Live keys if explicitly rzp_live_*, otherwise use Test keys
+  if (liveKeyId && liveKeySecret && liveKeyId.startsWith('rzp_live_')) {
+    return { keyId: liveKeyId, keySecret: liveKeySecret, mode: 'live' };
+  }
+  if (testKeyId && testKeySecret) {
+    return { keyId: testKeyId, keySecret: testKeySecret, mode: 'test' };
+  }
+  if (liveKeyId && liveKeySecret) {
+    return {
+      keyId: liveKeyId,
+      keySecret: liveKeySecret,
+      mode: liveKeyId.startsWith('rzp_test_') ? 'test' : 'live',
+    };
+  }
+  return null;
 }
 
 async function fetchAuthoritativeEvent(eventId: string, idToken: string) {
@@ -195,13 +227,14 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const creds = getRazorpayCredentials();
-    res.json({ ok: true, razorpayConfigured: Boolean(creds) });
+    res.json({ ok: true, razorpayConfigured: Boolean(creds), razorpayMode: creds?.mode || null });
   });
 
   app.get('/api/payments/config', (_req: Request, res: Response) => {
     const creds = getRazorpayCredentials();
     res.json({
       configured: Boolean(creds),
+      mode: creds?.mode || null,
       keyId: creds?.keyId || null,
       currency: 'INR',
     });
@@ -219,7 +252,8 @@ async function startServer() {
         return res.status(503).json({
           success: false,
           code: 'RAZORPAY_NOT_CONFIGURED',
-          message: 'Live Razorpay API keys (RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET) are required in environment secrets.',
+          message:
+            'Razorpay API keys (RAZORPAY_TEST_KEY_ID / RAZORPAY_TEST_KEY_SECRET or RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) must be configured in environment variables.',
         });
       }
 
@@ -320,6 +354,7 @@ async function startServer() {
 
       return res.status(201).json({
         success: true,
+        mode: creds.mode,
         orderId: rzpBody.id,
         amount: rzpBody.amount,
         currency: rzpBody.currency || 'INR',
@@ -331,6 +366,58 @@ async function startServer() {
     } catch (err) {
       console.error('create-order error:', err);
       return res.status(500).json({ success: false, message: 'Unable to initialize payment order.' });
+    }
+  });
+
+  // Test-only payment authorization (strictly rejected in Live mode)
+  app.post('/api/payments/test-authorize', async (req: Request, res: Response) => {
+    try {
+      const user = await verifyFirebaseIdToken(req.header('authorization'));
+      if (!user) {
+        return res.status(401).json({ success: false, message: 'Authentication required.' });
+      }
+
+      const creds = getRazorpayCredentials();
+      if (!creds || creds.mode !== 'test' || !creds.keyId.startsWith('rzp_test_')) {
+        return res.status(403).json({
+          success: false,
+          message: 'Test payment authorization is only permitted when rzp_test_ credentials are active.',
+        });
+      }
+
+      const { razorpayOrderId, method, outcome } = req.body as {
+        razorpayOrderId?: string;
+        method?: string;
+        outcome?: 'success' | 'failure';
+      };
+
+      if (!razorpayOrderId) {
+        return res.status(400).json({ success: false, message: 'razorpayOrderId is required.' });
+      }
+
+      if (outcome === 'failure') {
+        return res.status(402).json({
+          success: false,
+          code: 'TEST_PAYMENT_FAILED',
+          message: `Simulated ${method || 'Razorpay'} payment failure. No charge was made.`,
+        });
+      }
+
+      const razorpayPaymentId = `pay_test_${crypto.randomBytes(8).toString('hex')}`;
+      const razorpaySignature = crypto
+        .createHmac('sha256', creds.keySecret)
+        .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+        .digest('hex');
+
+      return res.json({
+        success: true,
+        razorpay_order_id: razorpayOrderId,
+        razorpay_payment_id: razorpayPaymentId,
+        razorpay_signature: razorpaySignature,
+      });
+    } catch (err) {
+      console.error('test-authorize error:', err);
+      return res.status(500).json({ success: false, message: 'Unable to authorize test payment.' });
     }
   });
 

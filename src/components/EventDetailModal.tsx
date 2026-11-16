@@ -4,10 +4,13 @@ import { addDoc, collection, doc, runTransaction, serverTimestamp } from 'fireba
 import { ArrowLeft, CheckCircle2, Minus, Plus, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { createRazorpayOrder, verifyRazorpayPayment } from '../lib/api';
+import type { CreateOrderResponse } from '../lib/api';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatEventDate, formatINR } from '../lib/format';
 import { FIELD_LIMITS } from '../types/evently';
 import type { EventItem } from '../types/evently';
+import { RazorpayTestModal } from './RazorpayTestModal';
+import type { RazorpayCallbackPayload } from './RazorpayTestModal';
 
 interface RazorpaySuccessResponse {
   razorpay_order_id: string;
@@ -51,6 +54,7 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
   const [inquiryPhone, setInquiryPhone] = useState('');
   const [inquiryOrg, setInquiryOrg] = useState('');
   const [inquirySent, setInquirySent] = useState(false);
+  const [pendingTestOrder, setPendingTestOrder] = useState<CreateOrderResponse | null>(null);
 
   const selectedItems = useMemo(() => {
     if (!event) return [];
@@ -88,6 +92,144 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
     });
   }
 
+  async function finalizeVerifiedPayment(
+    rzpResponse: RazorpayCallbackPayload,
+    order: CreateOrderResponse
+  ) {
+    if (!firebaseUser || !profile) return;
+    try {
+      const bookingId = `bkg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const verification = await verifyRazorpayPayment({
+        bookingId,
+        eventId: activeEvent.id,
+        razorpayOrderId: rzpResponse.razorpay_order_id,
+        razorpayPaymentId: rzpResponse.razorpay_payment_id,
+        razorpaySignature: rzpResponse.razorpay_signature,
+        items: order.verifiedItems.map((vi) => ({
+          tierId: vi.tierId,
+          tierName: vi.tierName,
+          quantity: vi.quantity,
+        })),
+      });
+
+      await runTransaction(db, async (tx) => {
+        const eventRef = doc(db, 'events', activeEvent.id);
+        const eventSnap = await tx.get(eventRef);
+        if (!eventSnap.exists()) throw new Error('Event is no longer available.');
+
+        const liveEvent = eventSnap.data() as EventItem;
+        const updatedTiers = liveEvent.ticketTiers.map((tier) => {
+          const match = order.verifiedItems.find((vi) => vi.tierId === tier.id);
+          if (!match) return tier;
+          if (tier.soldCount + match.quantity > tier.capacity) {
+            throw new Error(`Insufficient remaining inventory for ${tier.name}.`);
+          }
+          return { ...tier, soldCount: tier.soldCount + match.quantity };
+        });
+
+        tx.update(eventRef, {
+          ticketTiers: updatedTiers,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(doc(db, 'bookings', bookingId), {
+          userId: firebaseUser.uid,
+          organizerId: activeEvent.organizerId,
+          eventId: activeEvent.id,
+          eventTitle: activeEvent.title,
+          attendeeName: profile.name,
+          attendeeEmail: profile.email,
+          items: order.verifiedItems,
+          totalAmount: order.totalAmount,
+          currency: order.currency,
+          razorpayOrderId: rzpResponse.razorpay_order_id,
+          razorpayPaymentId: rzpResponse.razorpay_payment_id,
+          razorpaySignature: rzpResponse.razorpay_signature,
+          status: 'CONFIRMED',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        for (const issued of verification.issuedTickets) {
+          tx.set(doc(db, 'tickets', issued.ticketId), {
+            bookingId,
+            eventId: activeEvent.id,
+            eventTitle: activeEvent.title,
+            eventDate: activeEvent.date,
+            eventVenue: activeEvent.venue,
+            organizerId: activeEvent.organizerId,
+            userId: firebaseUser.uid,
+            attendeeName: profile.name,
+            tierId: issued.tierId,
+            tierName: issued.tierName,
+            qrCodeToken: issued.qrCodeToken,
+            isUsed: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const leadId = `lead_${bookingId}`;
+        tx.set(doc(db, 'leads', leadId), {
+          userId: firebaseUser.uid,
+          name: profile.name,
+          email: profile.email,
+          ...(profile.phone ? { phone: profile.phone } : {}),
+          ...(profile.organization ? { organization: profile.organization } : {}),
+          source: 'BOOKING',
+          eventId: activeEvent.id,
+          eventTitle: activeEvent.title,
+          interestCategory: activeEvent.category,
+          totalValue: order.totalAmount,
+          createdAt: serverTimestamp(),
+        });
+      });
+
+      setPendingTestOrder(null);
+      setConfirmedBookingId(bookingId);
+      setQuantities({});
+    } catch (txErr) {
+      if (txErr instanceof Error && txErr.message.includes('Missing or insufficient permissions')) {
+        handleFirestoreError(txErr, OperationType.WRITE, 'bookings');
+      }
+      setError(txErr instanceof Error ? txErr.message : 'Unable to finalize booking.');
+      setPendingTestOrder(null);
+    } finally {
+      setProcessing(false);
+    }
+  }
+
+  function launchHostedRazorpay(order: CreateOrderResponse) {
+    if (!profile) return;
+    if (!window.Razorpay) {
+      setError('Razorpay Checkout script is still loading. Please try again in a moment.');
+      setProcessing(false);
+      return;
+    }
+
+    const rzp = new window.Razorpay({
+      key: order.keyId,
+      amount: order.amount,
+      currency: order.currency,
+      name: 'Evently',
+      description: activeEvent.title,
+      order_id: order.orderId,
+      prefill: {
+        name: profile.name,
+        email: profile.email,
+        contact: profile.phone || '',
+      },
+      theme: { color: '#000000' },
+      modal: {
+        ondismiss: () => setProcessing(false),
+      },
+      handler: (rzpResponse) => {
+        void finalizeVerifiedPayment(rzpResponse, order);
+      },
+    });
+    rzp.open();
+  }
+
   async function handleCheckout() {
     if (!firebaseUser || !profile) {
       onRequireAuth();
@@ -95,10 +237,6 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
     }
     if (selectedItems.length === 0) {
       setError('Select at least one ticket tier to proceed.');
-      return;
-    }
-    if (!window.Razorpay) {
-      setError('Razorpay Checkout script is still loading. Please try again in a moment.');
       return;
     }
 
@@ -111,126 +249,13 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
         selectedItems.map((i) => ({ tierId: i.tier.id, quantity: i.quantity }))
       );
 
-      const rzp = new window.Razorpay({
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'Evently',
-        description: activeEvent.title,
-        order_id: order.orderId,
-        prefill: {
-          name: profile.name,
-          email: profile.email,
-          contact: profile.phone || '',
-        },
-        theme: { color: '#000000' },
-        modal: {
-          ondismiss: () => setProcessing(false),
-        },
-        handler: async (rzpResponse) => {
-          try {
-            const bookingId = `bkg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-            const verification = await verifyRazorpayPayment({
-              bookingId,
-              eventId: activeEvent.id,
-              razorpayOrderId: rzpResponse.razorpay_order_id,
-              razorpayPaymentId: rzpResponse.razorpay_payment_id,
-              razorpaySignature: rzpResponse.razorpay_signature,
-              items: order.verifiedItems.map((vi) => ({
-                tierId: vi.tierId,
-                tierName: vi.tierName,
-                quantity: vi.quantity,
-              })),
-            });
+      if (order.mode === 'test') {
+        setPendingTestOrder(order);
+        setProcessing(false);
+        return;
+      }
 
-            // Atomic Firestore transaction: update tier capacities, record booking, issue QR tickets, and log real-time lead
-            await runTransaction(db, async (tx) => {
-              const eventRef = doc(db, 'events', activeEvent.id);
-              const eventSnap = await tx.get(eventRef);
-              if (!eventSnap.exists()) throw new Error('Event is no longer available.');
-
-              const liveEvent = eventSnap.data() as EventItem;
-              const updatedTiers = liveEvent.ticketTiers.map((tier) => {
-                const match = order.verifiedItems.find((vi) => vi.tierId === tier.id);
-                if (!match) return tier;
-                if (tier.soldCount + match.quantity > tier.capacity) {
-                  throw new Error(`Insufficient remaining inventory for ${tier.name}.`);
-                }
-                return { ...tier, soldCount: tier.soldCount + match.quantity };
-              });
-
-              tx.update(eventRef, {
-                ticketTiers: updatedTiers,
-                updatedAt: serverTimestamp(),
-              });
-
-              tx.set(doc(db, 'bookings', bookingId), {
-                userId: firebaseUser.uid,
-                organizerId: activeEvent.organizerId,
-                eventId: activeEvent.id,
-                eventTitle: activeEvent.title,
-                attendeeName: profile.name,
-                attendeeEmail: profile.email,
-                items: order.verifiedItems,
-                totalAmount: order.totalAmount,
-                currency: order.currency,
-                razorpayOrderId: rzpResponse.razorpay_order_id,
-                razorpayPaymentId: rzpResponse.razorpay_payment_id,
-                razorpaySignature: rzpResponse.razorpay_signature,
-                status: 'CONFIRMED',
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              });
-
-              for (const issued of verification.issuedTickets) {
-                tx.set(doc(db, 'tickets', issued.ticketId), {
-                  bookingId,
-                  eventId: activeEvent.id,
-                  eventTitle: activeEvent.title,
-                  eventDate: activeEvent.date,
-                  eventVenue: activeEvent.venue,
-                  organizerId: activeEvent.organizerId,
-                  userId: firebaseUser.uid,
-                  attendeeName: profile.name,
-                  tierId: issued.tierId,
-                  tierName: issued.tierName,
-                  qrCodeToken: issued.qrCodeToken,
-                  isUsed: false,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-              }
-
-              const leadId = `lead_${bookingId}`;
-              tx.set(doc(db, 'leads', leadId), {
-                userId: firebaseUser.uid,
-                name: profile.name,
-                email: profile.email,
-                ...(profile.phone ? { phone: profile.phone } : {}),
-                ...(profile.organization ? { organization: profile.organization } : {}),
-                source: 'BOOKING',
-                eventId: activeEvent.id,
-                eventTitle: activeEvent.title,
-                interestCategory: activeEvent.category,
-                totalValue: order.totalAmount,
-                createdAt: serverTimestamp(),
-              });
-            });
-
-            setConfirmedBookingId(bookingId);
-            setQuantities({});
-          } catch (txErr) {
-            if (txErr instanceof Error && txErr.message.includes('Missing or insufficient permissions')) {
-              handleFirestoreError(txErr, OperationType.WRITE, 'bookings');
-            }
-            setError(txErr instanceof Error ? txErr.message : 'Unable to finalize booking.');
-          } finally {
-            setProcessing(false);
-          }
-        },
-      });
-
-      rzp.open();
+      launchHostedRazorpay(order);
     } catch (err) {
       setProcessing(false);
       setError(err instanceof Error ? err.message : 'Payment initialization failed.');
@@ -504,6 +529,23 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
         </div>
         </div>
       </div>
+
+      {pendingTestOrder && (
+        <RazorpayTestModal
+          order={pendingTestOrder}
+          onSuccess={(payload) => finalizeVerifiedPayment(payload, pendingTestOrder)}
+          onLaunchHostedCheckout={() => {
+            const current = pendingTestOrder;
+            setPendingTestOrder(null);
+            setProcessing(true);
+            launchHostedRazorpay(current);
+          }}
+          onCancel={() => {
+            setPendingTestOrder(null);
+            setProcessing(false);
+          }}
+        />
+      )}
     </div>
   );
 }

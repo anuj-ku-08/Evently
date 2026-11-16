@@ -13,6 +13,12 @@ services:
         value: "22"
       - key: TICKET_SIGNING_SECRET
         generateValue: true
+      - key: RAZORPAY_MODE
+        value: auto
+      - key: RAZORPAY_TEST_KEY_ID
+        sync: false
+      - key: RAZORPAY_TEST_KEY_SECRET
+        sync: false
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
