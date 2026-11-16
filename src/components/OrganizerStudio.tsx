@@ -287,11 +287,14 @@ export function OrganizerStudio({ events, bookings, loading }: OrganizerStudioPr
       {/* Create / Edit Event Modal */}
       {drawerOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
           role="dialog"
           aria-modal="true"
         >
-          <div className="my-8 w-full max-w-2xl border border-white/30 bg-[#111111] p-6 sm:p-8">
+          <div className="max-h-[90vh] overflow-y-auto w-full max-w-2xl border border-white/30 bg-[#111111] p-6 sm:p-8">
             <div className="flex items-center justify-between border-b border-white/15 pb-4">
               <h2 className="font-display text-2xl font-bold text-white">
                 {editingId ? 'Edit Event' : 'Create & Publish Event'}

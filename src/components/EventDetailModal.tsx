@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { addDoc, collection, doc, runTransaction, serverTimestamp } from 'firebase/firestore';
-import { CheckCircle2, Minus, Plus, X } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Minus, Plus, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { createRazorpayOrder, verifyRazorpayPayment } from '../lib/api';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -66,6 +66,15 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
     () => selectedItems.reduce((sum, item) => sum + item.tier.price * item.quantity, 0),
     [selectedItems]
   );
+
+  useEffect(() => {
+    if (!event) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [event, onClose]);
 
   if (!event) return null;
   const activeEvent = event;
@@ -256,30 +265,47 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="event-detail-title"
     >
-      <div className="my-8 w-full max-w-4xl border border-white/30 bg-[#111111] overflow-hidden">
-        {/* Banner Header */}
-        <div className="relative aspect-[21/9] w-full bg-black border-b border-white/15">
-          <img
-            src={activeEvent.bannerImage}
-            alt={activeEvent.title}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover opacity-80"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-black/40 to-transparent" />
+      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col border border-white/30 bg-[#111111] overflow-hidden">
+        {/* Persistent Top Action Bar */}
+        <div className="shrink-0 flex items-center justify-between border-b border-white/15 bg-black px-5 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-2 text-xs font-semibold tracking-wider text-white/85 hover:text-white uppercase cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Events
+          </button>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close event details"
-            className="absolute right-4 top-4 border border-white/30 bg-black/90 p-2.5 text-white hover:bg-black cursor-pointer"
+            className="p-1.5 text-white/70 hover:text-white cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Scrollable Modal Content */}
+        <div className="flex-1 overflow-y-auto">
+          {/* Banner Header */}
+          <div className="relative aspect-[21/9] w-full bg-black border-b border-white/15">
+            <img
+              src={activeEvent.bannerImage}
+              alt={activeEvent.title}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover opacity-80"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-black/40 to-transparent" />
+          </div>
 
         <div className="p-6 sm:p-8">
           {confirmedBookingId ? (
@@ -475,6 +501,7 @@ export function EventDetailModal({ event, onClose, onRequireAuth, onGoToWallet }
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

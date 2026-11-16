@@ -74,12 +74,15 @@ export function AuthModal({ isOpen, onClose }: AuthModalProps) {
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="w-full max-w-md border border-white/30 bg-[#111111] p-8">
+      <div className="max-h-[90vh] overflow-y-auto w-full max-w-md border border-white/30 bg-[#111111] p-8">
         <div className="flex items-start justify-between gap-4 border-b border-white/15 pb-5">
           <div>
             <p className="text-[11px] font-semibold tracking-[0.2em] text-white/60 uppercase">
