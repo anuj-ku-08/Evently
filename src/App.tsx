@@ -8,6 +8,13 @@ import {
   useUserBookings,
   useUserTickets,
 } from './hooks/useEventlyData';
+import { verifyCashfreeOrder } from './lib/api';
+import {
+  clearPendingCashfreeOrder,
+  findExistingBookingByOrderId,
+  readPendingCashfreeOrder,
+  settleVerifiedBooking,
+} from './lib/settlement';
 import { AuthModal } from './components/AuthModal';
 import { DiscoveryView } from './components/DiscoveryView';
 import { EventDetailModal } from './components/EventDetailModal';
@@ -21,6 +28,11 @@ const LEGAL_PAGE_IDS = new Set<LegalPageId>(['privacy', 'terms', 'refunds', 'con
 function getLegalPageFromUrl(): LegalPageId | null {
   const param = new URLSearchParams(window.location.search).get('page') as LegalPageId | null;
   return param && LEGAL_PAGE_IDS.has(param) ? param : null;
+}
+
+function getCashfreeReturnOrderId(): string | null {
+  const raw = new URLSearchParams(window.location.search).get('cf_order_id');
+  return raw && raw.trim() ? raw.trim() : null;
 }
 
 // Lazy-load secondary role views and heavy QR / Scanner modules for optimal initial bundle performance
@@ -45,6 +57,11 @@ function EventlyShell() {
     useAuth();
   const [activeView, setActiveView] = useState<AppView>('discover');
   const [legalPage, setLegalPage] = useState<LegalPageId | null>(() => getLegalPageFromUrl());
+  const [pendingCfOrderId, setPendingCfOrderId] = useState<string | null>(() => getCashfreeReturnOrderId());
+  const [cfRecoveryNotice, setCfRecoveryNotice] = useState<{
+    status: 'verifying' | 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
@@ -103,6 +120,114 @@ function EventlyShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firebaseUser?.uid, profile?.role]);
 
+  // Recover and settle Cashfree redirect return (?cf_order_id=...)
+  useEffect(() => {
+    if (!pendingCfOrderId || authLoading) return;
+
+    if (!firebaseUser || !profile) {
+      setCfRecoveryNotice({
+        status: 'error',
+        message: `Sign in to finalize and claim your Cashfree order (${pendingCfOrderId}).`,
+      });
+      setAuthModalOpen(true);
+      return;
+    }
+
+    let active = true;
+    const orderId = pendingCfOrderId;
+    setCfRecoveryNotice({
+      status: 'verifying',
+      message: `Verifying Cashfree payment for order ${orderId}...`,
+    });
+
+    const cleanUrl = () => {
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete('cf_order_id');
+      window.history.replaceState({}, '', `${nextUrl.pathname}${nextUrl.search}`);
+    };
+
+    void (async () => {
+      try {
+        const existingId = await findExistingBookingByOrderId(firebaseUser.uid, orderId);
+        if (existingId) {
+          clearPendingCashfreeOrder(orderId);
+          cleanUrl();
+          if (!active) return;
+          setPendingCfOrderId(null);
+          setActiveView('wallet');
+          setCfRecoveryNotice({
+            status: 'success',
+            message: `Cashfree payment confirmed (${orderId}). Your passes are ready in your wallet.`,
+          });
+          return;
+        }
+
+        const pending = readPendingCashfreeOrder(orderId);
+        if (!pending || pending.userId !== firebaseUser.uid) {
+          cleanUrl();
+          if (!active) return;
+          setPendingCfOrderId(null);
+          setCfRecoveryNotice({
+            status: 'error',
+            message: `Returned from Cashfree (${orderId}), but checkout details were not found in this browser session. Check My Passes or contact support with your order ID.`,
+          });
+          return;
+        }
+
+        const verification = await verifyCashfreeOrder({
+          bookingId: pending.bookingId,
+          eventId: pending.event.id,
+          cashfreeOrderId: orderId,
+          items: pending.verifiedItems.map((vi) => ({
+            tierId: vi.tierId,
+            tierName: vi.tierName,
+            quantity: vi.quantity,
+          })),
+        });
+
+        await settleVerifiedBooking({
+          bookingId: pending.bookingId,
+          gateway: 'cashfree',
+          orderId: verification.cashfreeOrderId,
+          paymentId: verification.cashfreePaymentId,
+          signature: verification.cashfreeSignature,
+          totalAmount: pending.totalAmount,
+          currency: pending.currency,
+          verifiedItems: pending.verifiedItems,
+          issuedTickets: verification.issuedTickets,
+          event: pending.event,
+          userId: firebaseUser.uid,
+          profile,
+        });
+
+        clearPendingCashfreeOrder(orderId);
+        cleanUrl();
+        if (!active) return;
+        setPendingCfOrderId(null);
+        setActiveView('wallet');
+        setCfRecoveryNotice({
+          status: 'success',
+          message: `Cashfree payment confirmed (${orderId}). Your QR passes have been issued.`,
+        });
+      } catch (err) {
+        cleanUrl();
+        if (!active) return;
+        setPendingCfOrderId(null);
+        setCfRecoveryNotice({
+          status: 'error',
+          message:
+            err instanceof Error
+              ? err.message
+              : `Unable to verify Cashfree order ${orderId}.`,
+        });
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [pendingCfOrderId, authLoading, firebaseUser, profile]);
+
   async function handleCheckVerified() {
     const verified = await refreshVerification();
     setVerificationNotice(
@@ -151,6 +276,31 @@ function EventlyShell() {
                 Refresh Status
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cashfree Redirect Recovery Status Banner */}
+      {cfRecoveryNotice && (
+        <div
+          className={`border-b px-6 py-3 ${
+            cfRecoveryNotice.status === 'error'
+              ? 'border-[#E5484D] bg-[#111111] text-[#E5484D]'
+              : cfRecoveryNotice.status === 'success'
+              ? 'border-[#16A34A] bg-[#111111] text-white'
+              : 'border-white/25 bg-[#111111] text-white/85'
+          }`}
+          role={cfRecoveryNotice.status === 'error' ? 'alert' : 'status'}
+        >
+          <div className="mx-auto max-w-7xl flex items-center justify-between gap-4 text-xs">
+            <p>{cfRecoveryNotice.message}</p>
+            <button
+              type="button"
+              onClick={() => setCfRecoveryNotice(null)}
+              className="shrink-0 text-white/60 hover:text-white uppercase tracking-wider cursor-pointer"
+            >
+              Dismiss
+            </button>
           </div>
         </div>
       )}
@@ -217,7 +367,7 @@ function EventlyShell() {
           <div className="flex items-center gap-4">
             <span className="font-display text-base font-bold text-white">Evently</span>
             <span className="text-white/40">·</span>
-            <span>Razorpay verified ticketing &amp; QR entry</span>
+            <span>Cashfree &amp; Razorpay verified ticketing &amp; QR entry</span>
           </div>
 
           <nav className="flex flex-wrap items-center justify-center gap-6" aria-label="Legal and compliance">

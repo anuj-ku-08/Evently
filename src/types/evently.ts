@@ -2,6 +2,7 @@ export type UserRole = 'ATTENDEE' | 'ORGANIZER' | 'STAFF' | 'ADMIN';
 export type EventStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
 export type BookingStatus = 'PENDING' | 'CONFIRMED' | 'FAILED' | 'CANCELLED';
 export type LeadSource = 'SIGNUP' | 'BOOKING' | 'INQUIRY';
+export type PaymentGateway = 'razorpay' | 'cashfree';
 
 export interface UserProfile {
   uid: string;
@@ -62,6 +63,7 @@ export interface BookingRecord {
   razorpayPaymentId: string;
   razorpaySignature: string;
   status: BookingStatus;
+  gateway?: PaymentGateway;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

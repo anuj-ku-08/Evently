@@ -182,23 +182,28 @@ export function TicketWallet({ tickets, bookings, loading, onBrowseEvents }: Tic
                 <tr>
                   <th className="px-4 py-3">Order ID</th>
                   <th className="px-4 py-3">Event</th>
+                  <th className="px-4 py-3">Gateway</th>
                   <th className="px-4 py-3">Payment ID</th>
                   <th className="px-4 py-3 text-right">Amount</th>
                   <th className="px-4 py-3">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/10">
-                {bookings.map((b) => (
-                  <tr key={b.id} className="hover:bg-[#111111]">
-                    <td className="px-4 py-3 font-mono text-white/80">{b.razorpayOrderId}</td>
-                    <td className="px-4 py-3 text-white font-medium">{b.eventTitle}</td>
-                    <td className="px-4 py-3 font-mono text-white/65">{b.razorpayPaymentId}</td>
-                    <td className="px-4 py-3 font-mono text-right text-white tabular-nums">
-                      {formatINR(b.totalAmount)}
-                    </td>
-                    <td className="px-4 py-3 font-semibold text-[#16A34A]">{b.status}</td>
-                  </tr>
-                ))}
+                {bookings.map((b) => {
+                  const gatewayLabel = (b.gateway || 'razorpay').toUpperCase();
+                  return (
+                    <tr key={b.id} className="hover:bg-[#111111]">
+                      <td className="px-4 py-3 font-mono text-white/80">{b.razorpayOrderId}</td>
+                      <td className="px-4 py-3 text-white font-medium">{b.eventTitle}</td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-white/75">{gatewayLabel}</td>
+                      <td className="px-4 py-3 font-mono text-white/65">{b.razorpayPaymentId}</td>
+                      <td className="px-4 py-3 font-mono text-right text-white tabular-nums">
+                        {formatINR(b.totalAmount)}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-[#16A34A]">{b.status}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

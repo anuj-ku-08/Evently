@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import type { BookingItem, PaymentGateway } from '../types/evently';
 
 async function authHeaders(): Promise<Record<string, string>> {
   const token = await auth.currentUser?.getIdToken();
@@ -29,6 +30,18 @@ export interface PaymentConfigResponse {
   mode: 'test' | 'live' | null;
   keyId: string | null;
   currency: string;
+  defaultGateway: PaymentGateway | null;
+  availableGateways: PaymentGateway[];
+  razorpay: {
+    configured: boolean;
+    mode: 'test' | 'live' | null;
+    keyId: string | null;
+  };
+  cashfree: {
+    configured: boolean;
+    mode: 'sandbox' | 'production' | null;
+    apiVersion: string;
+  };
 }
 
 export interface CreateOrderResponse {
@@ -40,12 +53,20 @@ export interface CreateOrderResponse {
   keyId: string;
   totalAmount: number;
   eventTitle: string;
-  verifiedItems: Array<{
-    tierId: string;
-    tierName: string;
-    quantity: number;
-    unitPrice: number;
-  }>;
+  verifiedItems: BookingItem[];
+}
+
+export interface CreateCashfreeOrderResponse {
+  success: boolean;
+  gateway: 'cashfree';
+  mode: 'sandbox' | 'production';
+  orderId: string;
+  paymentSessionId: string;
+  amount: number;
+  totalAmount: number;
+  currency: string;
+  eventTitle: string;
+  verifiedItems: BookingItem[];
 }
 
 export interface TestAuthorizeResponse {
@@ -55,15 +76,27 @@ export interface TestAuthorizeResponse {
   razorpay_signature: string;
 }
 
+export interface IssuedTicketToken {
+  ticketId: string;
+  tierId: string;
+  tierName: string;
+  qrCodeToken: string;
+}
+
 export interface VerifyPaymentResponse {
   success: boolean;
   verified: boolean;
-  issuedTickets: Array<{
-    ticketId: string;
-    tierId: string;
-    tierName: string;
-    qrCodeToken: string;
-  }>;
+  issuedTickets: IssuedTicketToken[];
+}
+
+export interface VerifyCashfreeResponse {
+  success: boolean;
+  verified: boolean;
+  gateway: 'cashfree';
+  cashfreeOrderId: string;
+  cashfreePaymentId: string;
+  cashfreeSignature: string;
+  issuedTickets: IssuedTicketToken[];
 }
 
 export interface ValidateQrResponse {
@@ -106,6 +139,25 @@ export function verifyRazorpayPayment(payload: {
   items: Array<{ tierId: string; tierName: string; quantity: number }>;
 }) {
   return postJson<VerifyPaymentResponse>('/api/payments/verify', payload);
+}
+
+export function createCashfreeOrder(payload: {
+  eventId: string;
+  items: Array<{ tierId: string; quantity: number }>;
+  customerName?: string;
+  customerPhone?: string;
+  returnOrigin?: string;
+}) {
+  return postJson<CreateCashfreeOrderResponse>('/api/payments/cashfree/create-order', payload);
+}
+
+export function verifyCashfreeOrder(payload: {
+  bookingId: string;
+  eventId: string;
+  cashfreeOrderId: string;
+  items: Array<{ tierId: string; tierName: string; quantity: number }>;
+}) {
+  return postJson<VerifyCashfreeResponse>('/api/payments/cashfree/verify', payload);
 }
 
 export function validateQrToken(qrCodeToken: string) {

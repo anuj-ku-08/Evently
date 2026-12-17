@@ -118,7 +118,7 @@ service cloud.firestore {
           'userId', 'organizerId', 'eventId', 'eventTitle', 'attendeeName',
           'attendeeEmail', 'items', 'totalAmount', 'currency',
           'razorpayOrderId', 'razorpayPaymentId', 'razorpaySignature',
-          'status', 'createdAt', 'updatedAt'
+          'status', 'gateway', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && isValidId(data.organizerId)
@@ -134,6 +134,7 @@ service cloud.firestore {
         && data.razorpayPaymentId is string && data.razorpayPaymentId.size() <= 128
         && data.razorpaySignature is string && data.razorpaySignature.size() <= 256
         && data.status in ['PENDING', 'CONFIRMED', 'FAILED', 'CANCELLED']
+        && (!('gateway' in data) || data.gateway in ['razorpay', 'cashfree'])
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

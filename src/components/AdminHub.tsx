@@ -562,7 +562,8 @@ export function AdminHub() {
               <tr>
                 <th className="px-4 py-3">Attendee</th>
                 <th className="px-4 py-3">Event</th>
-                <th className="px-4 py-3">Razorpay Order / Payment</th>
+                <th className="px-4 py-3">Gateway</th>
+                <th className="px-4 py-3">Order / Payment</th>
                 <th className="px-4 py-3 text-right">Amount</th>
                 <th className="px-4 py-3">Status</th>
               </tr>
@@ -570,41 +571,45 @@ export function AdminHub() {
             <tbody className="divide-y divide-white/10">
               {bookingsLoading && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-white/50">
+                  <td colSpan={6} className="px-4 py-8 text-center text-white/50">
                     Loading transactions...
                   </td>
                 </tr>
               )}
               {!bookingsLoading && bookingsError && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-[#E5484D]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[#E5484D]">
                     Unable to load transactions: {bookingsError}
                   </td>
                 </tr>
               )}
               {!bookingsLoading && !bookingsError && bookings.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-white/50">
+                  <td colSpan={6} className="px-4 py-8 text-center text-white/50">
                     No confirmed transactions yet.
                   </td>
                 </tr>
               )}
-              {bookings.map((b) => (
-                <tr key={b.id} className="hover:bg-[#111111]">
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-white">{b.attendeeName}</p>
-                    <p className="font-mono text-[11px] text-white/55">{b.attendeeEmail}</p>
-                  </td>
-                  <td className="px-4 py-3 text-white/85">{b.eventTitle}</td>
-                  <td className="px-4 py-3 font-mono text-[11px] text-white/65">
-                    {b.razorpayOrderId} · {b.razorpayPaymentId}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-right tabular-nums text-white">
-                    {formatINR(b.totalAmount)}
-                  </td>
-                  <td className="px-4 py-3 font-semibold text-[#16A34A]">{b.status}</td>
-                </tr>
-              ))}
+              {bookings.map((b) => {
+                const gatewayLabel = (b.gateway || 'razorpay').toUpperCase();
+                return (
+                  <tr key={b.id} className="hover:bg-[#111111]">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-white">{b.attendeeName}</p>
+                      <p className="font-mono text-[11px] text-white/55">{b.attendeeEmail}</p>
+                    </td>
+                    <td className="px-4 py-3 text-white/85">{b.eventTitle}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-white/75">{gatewayLabel}</td>
+                    <td className="px-4 py-3 font-mono text-[11px] text-white/65">
+                      {b.razorpayOrderId} · {b.razorpayPaymentId}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-right tabular-nums text-white">
+                      {formatINR(b.totalAmount)}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-[#16A34A]">{b.status}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

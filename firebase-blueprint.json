@@ -185,6 +185,10 @@
           "type": "string",
           "enum": ["PENDING", "CONFIRMED", "FAILED", "CANCELLED"]
         },
+        "gateway": {
+          "type": "string",
+          "enum": ["razorpay", "cashfree"]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

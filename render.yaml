@@ -25,6 +25,16 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      - key: CASHFREE_ENV
+        value: auto
+      - key: CASHFREE_TEST_CLIENT_ID
+        sync: false
+      - key: CASHFREE_TEST_CLIENT_SECRET
+        sync: false
+      - key: CASHFREE_CLIENT_ID
+        sync: false
+      - key: CASHFREE_CLIENT_SECRET
+        sync: false
       - key: VITE_LEGAL_BUSINESS_NAME
         value: Evently
       - key: VITE_SUPPORT_EMAIL
